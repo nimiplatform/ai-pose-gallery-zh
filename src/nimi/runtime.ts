@@ -93,8 +93,52 @@ export function subscribeNimiDesktopShell(listener: () => void): () => void {
 const ready = () => !isNimiManaged || getDesktopRuntimeScope() !== null
 const emptySubscription = () => () => {}
 
+export function getNimiAccountId(): string | null {
+  if (!isNimiManaged) return null
+  const identity = getNimiShell()?.snapshot.identity
+  if (identity?.status !== 'signed-in') return null
+  return identity.user?.accountId?.trim() || null
+}
+
 export function useNimiRuntimeReady() {
   return useSyncExternalStore(isNimiManaged ? subscribeNimiDesktopShell : emptySubscription, ready)
+}
+
+export function useNimiDesktopScope(): NimiAppScope<NimiLocalAppClient> | null {
+  return useSyncExternalStore(
+    isNimiManaged ? subscribeNimiDesktopShell : emptySubscription,
+    getDesktopRuntimeScope,
+  )
+}
+
+export function useNimiAccountId(): string | null {
+  return useSyncExternalStore(
+    isNimiManaged ? subscribeNimiDesktopShell : emptySubscription,
+    getNimiAccountId,
+  )
+}
+
+const STORAGE_NAMESPACE_PATH = 'studio-storage-namespace.json'
+
+export async function resolveNimiAccountStorageKey(
+  scope: NimiAppScope<NimiLocalAppClient>,
+  directAccountId?: string | null,
+): Promise<string> {
+  const explicit = directAccountId?.trim() || getNimiAccountId()
+  if (explicit) return explicit
+  scope.signal.throwIfAborted()
+  const existing = await scope.client.storage.readJson(STORAGE_NAMESPACE_PATH)
+  scope.signal.throwIfAborted()
+  const stored = existing.exists && existing.value && typeof existing.value === 'object'
+    ? (existing.value as { namespace?: unknown }).namespace
+    : undefined
+  if (typeof stored === 'string' && stored.trim()) {
+    return stored.trim()
+  }
+  const namespace = crypto.randomUUID()
+  await scope.client.storage.writeJson(STORAGE_NAMESPACE_PATH, { namespace })
+  scope.signal.throwIfAborted()
+  return namespace
 }
 
 function runtimeScope(): NimiAppScope<NimiLocalAppClient> {
