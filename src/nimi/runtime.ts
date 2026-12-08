@@ -34,21 +34,13 @@ export const isNimiManaged = import.meta.env.MODE === 'nimi'
 export const appId = 'io.github.nimiplatform.ai-pose-gallery-zh'
 export const imageSlotId = 'main'
 
-const DESKTOP_SHELL_BOOTSTRAP: NimiShellBootstrap = {
-  appId,
-  displayName: 'Pose & Character Atlas',
-  surfaceTone: 'auto',
-  accessMode: 'auth-required',
-  carrier: 'native',
-  aiSlots: [
-    {
-      slotId: imageSlotId,
-      capabilityContract: 'image.generate',
-      label: 'Image Model',
-      description: 'Generate character reference artwork from prompts and selected reference images.',
-      required: true,
-    },
-  ],
+function resolveDesktopShellBootstrap(): NimiShellBootstrap {
+  const projected =
+    typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined' ? __NIMI_APP_SHELL_BOOTSTRAP__ : undefined
+  if (!projected) {
+    throw new Error('Missing build-time __NIMI_APP_SHELL_BOOTSTRAP__ projected from nimi.app.yaml.')
+  }
+  return { ...projected, carrier: projected.carrier ?? 'native' }
 }
 
 let desktopShellInitialized = false
@@ -59,7 +51,7 @@ export function initNimiDesktopShell(): NimiShellElement | null {
     const script = document.createElement('script')
     script.id = 'nimi-shell-bootstrap'
     script.type = 'application/json'
-    script.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP)
+    script.textContent = JSON.stringify(resolveDesktopShellBootstrap())
     ;(document.head ?? document.documentElement).appendChild(script)
   }
   const shell = ensureNimiShellMounted(document)
@@ -74,7 +66,8 @@ export function getDesktopRuntimeScope(): NimiAppScope<NimiLocalAppClient> | nul
   if (!isNimiManaged) return null
   const runtime = getNimiShell()?.snapshot.runtime
   if (runtime?.status !== 'connected') return null
-  return runtime.scope as NimiAppScope<NimiLocalAppClient>
+  const scope = runtime.scope as NimiAppScope<NimiLocalAppClient>
+  return scope.signal.aborted ? null : scope
 }
 
 export function subscribeNimiDesktopShell(listener: () => void): () => void {
@@ -83,22 +76,19 @@ export function subscribeNimiDesktopShell(listener: () => void): () => void {
   document.addEventListener('nimi:ready', onEvent)
   document.addEventListener('nimi:state-change', onEvent)
   document.addEventListener('nimi:scope-change', onEvent)
+  document.addEventListener('nimi:disconnected', onEvent)
+  document.addEventListener('nimi:revoked', onEvent)
   return () => {
     document.removeEventListener('nimi:ready', onEvent)
     document.removeEventListener('nimi:state-change', onEvent)
     document.removeEventListener('nimi:scope-change', onEvent)
+    document.removeEventListener('nimi:disconnected', onEvent)
+    document.removeEventListener('nimi:revoked', onEvent)
   }
 }
 
 const ready = () => !isNimiManaged || getDesktopRuntimeScope() !== null
 const emptySubscription = () => () => {}
-
-export function getNimiAccountId(): string | null {
-  if (!isNimiManaged) return null
-  const identity = getNimiShell()?.snapshot.identity
-  if (identity?.status !== 'signed-in') return null
-  return identity.user?.accountId?.trim() || null
-}
 
 export function useNimiRuntimeReady() {
   return useSyncExternalStore(isNimiManaged ? subscribeNimiDesktopShell : emptySubscription, ready)
@@ -109,36 +99,6 @@ export function useNimiDesktopScope(): NimiAppScope<NimiLocalAppClient> | null {
     isNimiManaged ? subscribeNimiDesktopShell : emptySubscription,
     getDesktopRuntimeScope,
   )
-}
-
-export function useNimiAccountId(): string | null {
-  return useSyncExternalStore(
-    isNimiManaged ? subscribeNimiDesktopShell : emptySubscription,
-    getNimiAccountId,
-  )
-}
-
-const STORAGE_NAMESPACE_PATH = 'studio-storage-namespace.json'
-
-export async function resolveNimiAccountStorageKey(
-  scope: NimiAppScope<NimiLocalAppClient>,
-  directAccountId?: string | null,
-): Promise<string> {
-  const explicit = directAccountId?.trim() || getNimiAccountId()
-  if (explicit) return explicit
-  scope.signal.throwIfAborted()
-  const existing = await scope.client.storage.readJson(STORAGE_NAMESPACE_PATH)
-  scope.signal.throwIfAborted()
-  const stored = existing.exists && existing.value && typeof existing.value === 'object'
-    ? (existing.value as { namespace?: unknown }).namespace
-    : undefined
-  if (typeof stored === 'string' && stored.trim()) {
-    return stored.trim()
-  }
-  const namespace = crypto.randomUUID()
-  await scope.client.storage.writeJson(STORAGE_NAMESPACE_PATH, { namespace })
-  scope.signal.throwIfAborted()
-  return namespace
 }
 
 function runtimeScope(): NimiAppScope<NimiLocalAppClient> {

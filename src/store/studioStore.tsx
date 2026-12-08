@@ -4,12 +4,20 @@ import { getNimiRuntimeScenarioJobTerminalStatusFromError } from '@nimiplatform/
 import {
   generateNimiCharacterImage,
   isNimiManaged,
-  resolveNimiAccountStorageKey,
   resumeNimiCharacterImage,
-  useNimiAccountId,
   useNimiDesktopScope,
   useNimiRuntimeReady,
 } from '@/nimi/runtime'
+import {
+  loadNimiStudioState,
+  removeUnreferencedNimiAssets,
+  saveNimiStudioActiveTask,
+  saveNimiStudioHistory,
+  saveNimiStudioPreferences,
+  saveNimiStudioPrompt,
+  saveNimiStudioRecipe,
+  type NimiStudioStorageScope,
+} from '@/nimi/studio-storage'
 import { PIXAI_MODEL, PixAiRejectedError, PixAiTerminalError, resumePixAiTask, } from '@/services/pixai'
 import { DEFAULT_API_CONFIG, mergeStoredConfig, shouldEnableProxyByDefault } from './studioConfig'
 import { migrateActiveTask, taskHistoryId, type ActiveTask } from '@/lib/generationTask'
@@ -27,7 +35,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { useComfyConnection, type ComfyConnectionState } from './useComfyConnection'
-import { accountIdbName, idbRead, idbWrite } from '@/lib/idbStorage'
+import { idbRead, idbWrite } from '@/lib/idbStorage'
 import { parseParameterWorkflow, workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { durableImage, snapshotGeneration } from '@/lib/generationSnapshot'
 import { recipeBackup } from '@/lib/recipeImages'
@@ -61,22 +69,11 @@ import type {
 import { costumeName, portraitStyle, poseName, t, term, tn } from '@/i18n'
 
 const CFG_KEY = 'pose_atlas_api_config_v3'
-const NIMI_PROMPT_KEY = 'pose_atlas_nimi_prompt_v1'
 const RECIPE_KEY = 'pose_atlas_recipe_v3'
 const HISTORY_KEY = 'pose_atlas_history_v3'
 const TASK_KEY = 'pose_atlas_active_task_v1'
 const SAFE_MODE_KEY = 'pose_atlas_safe_mode_v1'
 const EMPTY_RECIPE: RecipeState = { portrait: null, costume: null, pose: null, extraImages: [] }
-
-function scopedLocalKey(base: string, accountScope: string | null): string | null {
-  if (!isNimiManaged) return base
-  return accountScope ? `nimi:${encodeURIComponent(accountScope)}:${base}` : null
-}
-
-function scopedIdbName(accountScope: string | null): string | undefined | null {
-  if (!isNimiManaged) return undefined
-  return accountScope ? accountIdbName(accountScope) : null
-}
 
 interface StudioContextValue {
   comfyConnection: ComfyConnectionState
@@ -204,14 +201,17 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const activeTaskRef = useRef<ActiveTask | null>(null)
   const trackingRef = useRef<AbortController | null>(null)
   const historyRef = useRef(history)
+  const recipeRef = useRef(recipe)
+  useEffect(() => { recipeRef.current = recipe }, [recipe])
   const historyWrites = useRef<Promise<void>>(Promise.resolve())
   const nimiScope = useNimiDesktopScope()
-  const nimiAccountId = useNimiAccountId()
-  const [storageScope, setStorageScope] = useState<string | null>(null)
-  const storageScopeRef = useRef<string | null>(null)
+  const activeScopeRef = useRef<NimiStudioStorageScope | null>(null)
+  const lastSavedRecipeRef = useRef<RecipeState | null>(null)
+  const lastSavedPromptRef = useRef<string | null | undefined>(undefined)
+  const lastSavedPrefsRef = useRef<{ safeMode: boolean; stylePreset: string } | null>(null)
   const [idbHydrated, setIdbHydrated] = useState(false)
 
-  // 从 IndexedDB 异步恢复大容量历史记录与含附图的配方（Nimi 模式下按账号隔离）
+  // Nimi 模式下从 Runtime 托管存储恢复；独立前端模式下从 IndexedDB 恢复
   useEffect(() => {
     let active = true
     const resetStudioState = () => {
@@ -224,6 +224,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       setGenerationError('')
       setGenerationOrigin(undefined)
       setAttemptedDraft(null)
+      lastSavedRecipeRef.current = null
+      lastSavedPromptRef.current = undefined
+      lastSavedPrefsRef.current = null
+      recipeRef.current = EMPTY_RECIPE
       setRecipe(EMPTY_RECIPE)
       setPoseDepthModeState(false)
       historyRef.current = []
@@ -237,72 +241,48 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     }
 
     if (isNimiManaged) {
-      if (!nimiScope) {
-        storageScopeRef.current = null
-        // oxlint-disable-next-line react/set-state-in-effect
-        setStorageScope(null)
-        resetStudioState()
+      // oxlint-disable-next-line react/set-state-in-effect
+      resetStudioState()
+      if (!nimiScope || nimiScope.signal.aborted) {
+        activeScopeRef.current = null
         return
       }
-      setIdbHydrated(false)
-      void resolveNimiAccountStorageKey(nimiScope, nimiAccountId).then(async (accountKey) => {
-        if (!active || nimiScope.signal.aborted) return
-        if (storageScopeRef.current !== accountKey) {
+      activeScopeRef.current = nimiScope
+      const onScopeAbort = () => {
+        if (activeScopeRef.current === nimiScope) {
+          activeScopeRef.current = null
           resetStudioState()
-          storageScopeRef.current = accountKey
-          setStorageScope(accountKey)
         }
-        const dbName = accountIdbName(accountKey)
-        const cfgKey = scopedLocalKey(CFG_KEY, accountKey)
-        const safeKey = scopedLocalKey(SAFE_MODE_KEY, accountKey)
-        try {
-          const rawCfg = cfgKey ? localStorage.getItem(cfgKey) : null
-          setApiConfig(rawCfg ? mergeStoredConfig(JSON.parse(rawCfg)) : DEFAULT_API_CONFIG)
-        } catch {
-          setApiConfig(DEFAULT_API_CONFIG)
-        }
-        try {
-          const rawSafe = safeKey ? localStorage.getItem(safeKey) : null
-          setSafeMode(rawSafe === null ? true : rawSafe !== 'false')
-        } catch {
-          setSafeMode(true)
-        }
-        const [savedRecipe, savedHistory, savedTask, savedPrompt] = await Promise.all([
-          idbRead<RecipeState>(RECIPE_KEY, dbName),
-          idbRead<GenerationHistoryItem[]>(HISTORY_KEY, dbName),
-          idbRead<ActiveTask | null>(TASK_KEY, dbName),
-          idbRead<string | null>(NIMI_PROMPT_KEY, dbName),
-        ])
-        if (!active || nimiScope.signal.aborted || storageScopeRef.current !== accountKey) return
-        if (savedRecipe) {
-          setPoseDepthModeState(Boolean(savedRecipe.pose?.useDepth))
-          setRecipe({
-            portrait: savedRecipe.portrait ?? null,
-            costume: savedRecipe.costume ?? null,
-            pose: savedRecipe.pose ?? null,
-            workflowImages: savedRecipe.workflowImages ?? {},
-            workflowImagesIdentity: savedRecipe.workflowImagesIdentity,
-            extraImages: Array.isArray(savedRecipe.extraImages) ? savedRecipe.extraImages : [],
-          })
-        } else {
-          setPoseDepthModeState(false)
-          setRecipe(EMPTY_RECIPE)
-        }
-        const nextHistory = Array.isArray(savedHistory) ? savedHistory : []
-        historyRef.current = nextHistory
-        setHistory(nextHistory)
-        const restoredTask = savedTask && savedTask.provider === 'nimi' ? migrateActiveTask(savedTask) : null
-        activeTaskRef.current = restoredTask
-        setActiveTask(restoredTask)
-        setCustomPrompt(typeof savedPrompt === 'string' ? savedPrompt : null)
+      }
+      nimiScope.signal.addEventListener('abort', onScopeAbort, { once: true })
+
+      void loadNimiStudioState(nimiScope, {
+        stylePreset: DEFAULT_API_CONFIG.stylePreset,
+        defaultWorkflowJson: DEFAULT_API_CONFIG.comfyuiParams.workflowJson,
+      }).then((restored) => {
+        if (!active || nimiScope.signal.aborted || activeScopeRef.current !== nimiScope) return
+        lastSavedRecipeRef.current = restored.recipe
+        lastSavedPromptRef.current = restored.customPrompt
+        lastSavedPrefsRef.current = restored.preferences
+        recipeRef.current = restored.recipe
+        setPoseDepthModeState(Boolean(restored.recipe.pose?.useDepth))
+        setRecipe(restored.recipe)
+        historyRef.current = restored.history
+        setHistory(restored.history)
+        activeTaskRef.current = restored.activeTask
+        setActiveTask(restored.activeTask)
+        setCustomPrompt(restored.customPrompt)
+        setSafeMode(restored.preferences.safeMode)
+        setApiConfig({ ...DEFAULT_API_CONFIG, stylePreset: restored.preferences.stylePreset })
         setIdbHydrated(true)
       }).catch(() => {
-        if (active && !nimiScope.signal.aborted) {
+        if (active && !nimiScope.signal.aborted && activeScopeRef.current === nimiScope) {
           toast.error(t('无法读取浏览器存储，已暂停生成以保护待确认任务；请恢复存储后刷新'))
         }
       })
       return () => {
         active = false
+        nimiScope.signal.removeEventListener('abort', onScopeAbort)
       }
     }
 
@@ -337,49 +317,67 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return () => {
       active = false
     }
-  }, [nimiScope, nimiAccountId])
+  }, [nimiScope])
 
   useEffect(() => {
     if (!idbHydrated) return
-    const dbName = scopedIdbName(storageScope)
-    if (dbName === null) return
-    void idbWrite(RECIPE_KEY, recipe, dbName).catch(() => toast.error(t('配方保存失败，请检查浏览器存储空间')))
-    const lsKey = scopedLocalKey(RECIPE_KEY, storageScope)
-    if (lsKey) {
-      try {
-        // 上传图片和附图完整保存在 IndexedDB，轻量备份不包含它们。
-        localStorage.setItem(
-          lsKey,
-          JSON.stringify(recipeBackup(recipe))
-        )
-      } catch {}
+    if (isNimiManaged) {
+      const scope = activeScopeRef.current
+      if (!scope || scope.signal.aborted || lastSavedRecipeRef.current === recipe) return
+      lastSavedRecipeRef.current = recipe
+      void saveNimiStudioRecipe(scope, recipe).catch(() => {
+        if (!scope.signal.aborted && activeScopeRef.current === scope) {
+          toast.error(t('配方保存失败，请检查浏览器存储空间'))
+        }
+      })
+      return
     }
-  }, [recipe, idbHydrated, storageScope])
+    void idbWrite(RECIPE_KEY, recipe).catch(() => toast.error(t('配方保存失败，请检查浏览器存储空间')))
+    try {
+      // 上传图片和附图完整保存在 IndexedDB，轻量备份不包含它们。
+      localStorage.setItem(
+        RECIPE_KEY,
+        JSON.stringify(recipeBackup(recipe))
+      )
+    } catch {}
+  }, [recipe, idbHydrated, nimiScope])
 
   useEffect(() => {
     if (!isNimiManaged || !idbHydrated) return
-    const dbName = scopedIdbName(storageScope)
-    if (dbName === null) return
-    void idbWrite(NIMI_PROMPT_KEY, customPrompt, dbName).catch(() => toast.error(t("提示词草稿保存失败。")))
-  }, [customPrompt, idbHydrated, storageScope])
+    const scope = activeScopeRef.current
+    if (!scope || scope.signal.aborted || lastSavedPromptRef.current === customPrompt) return
+    lastSavedPromptRef.current = customPrompt
+    void saveNimiStudioPrompt(scope, customPrompt).catch(() => {
+      if (!scope.signal.aborted && activeScopeRef.current === scope) {
+        toast.error(t("提示词草稿保存失败。"))
+      }
+    })
+  }, [customPrompt, idbHydrated, nimiScope])
 
   useEffect(() => {
-    if (isNimiManaged && !idbHydrated) return
-    const lsKey = scopedLocalKey(CFG_KEY, storageScope)
-    if (!lsKey) return
-    try {
-      localStorage.setItem(lsKey, JSON.stringify(apiConfig))
-    } catch {}
-  }, [apiConfig, idbHydrated, storageScope])
+    if (!isNimiManaged || !idbHydrated) return
+    const scope = activeScopeRef.current
+    if (!scope || scope.signal.aborted) return
+    const prev = lastSavedPrefsRef.current
+    if (prev && prev.safeMode === safeMode && prev.stylePreset === apiConfig.stylePreset) return
+    const nextPrefs = { safeMode, stylePreset: apiConfig.stylePreset }
+    lastSavedPrefsRef.current = nextPrefs
+    void saveNimiStudioPreferences(scope, nextPrefs).catch(() => {})
+  }, [safeMode, apiConfig.stylePreset, idbHydrated, nimiScope])
 
   useEffect(() => {
-    if (isNimiManaged && !idbHydrated) return
-    const lsKey = scopedLocalKey(SAFE_MODE_KEY, storageScope)
-    if (!lsKey) return
+    if (isNimiManaged) return
     try {
-      localStorage.setItem(lsKey, String(safeMode))
+      localStorage.setItem(CFG_KEY, JSON.stringify(apiConfig))
     } catch {}
-  }, [safeMode, idbHydrated, storageScope])
+  }, [apiConfig])
+
+  useEffect(() => {
+    if (isNimiManaged) return
+    try {
+      localStorage.setItem(SAFE_MODE_KEY, String(safeMode))
+    } catch {}
+  }, [safeMode])
 
   const requestUnlockNsfw = (onUnlocked?: () => void) => {
     if (!safeMode) {
@@ -482,7 +480,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   const activeComfyParams = apiConfig.comfyuiParams
   useEffect(() => {
-    if (!idbHydrated) return
+    if (isNimiManaged || !idbHydrated) return
     const cp = activeComfyParams
     const identity = workflowIdentity(cp.workflowJson)
     const workflow = parseParameterWorkflow(cp.workflowJson)
@@ -591,14 +589,25 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }
 
   const persistHistory = (update: (current: GenerationHistoryItem[]) => GenerationHistoryItem[]) => {
-    const expectedScope = storageScopeRef.current
-    const dbName = scopedIdbName(expectedScope)
-    if (dbName === null) return Promise.reject(new Error('Nimi account storage is unavailable'))
+    if (isNimiManaged) {
+      const scope = activeScopeRef.current
+      if (!scope || scope.signal.aborted) {
+        return Promise.reject(new Error('Nimi account storage is unavailable'))
+      }
+      const write = historyWrites.current.catch(() => {}).then(async () => {
+        if (scope.signal.aborted || activeScopeRef.current !== scope) return
+        const next = update(historyRef.current)
+        await saveNimiStudioHistory(scope, next)
+        if (scope.signal.aborted || activeScopeRef.current !== scope) return
+        historyRef.current = next
+        setHistory(next)
+      })
+      historyWrites.current = write
+      return write
+    }
     const write = historyWrites.current.catch(() => {}).then(async () => {
-      if (isNimiManaged && storageScopeRef.current !== expectedScope) return
       const next = update(historyRef.current)
-      await idbWrite(HISTORY_KEY, next, dbName)
-      if (isNimiManaged && storageScopeRef.current !== expectedScope) return
+      await idbWrite(HISTORY_KEY, next)
       historyRef.current = next
       setHistory(next)
     })
@@ -609,33 +618,69 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     void persistHistory((current) => [{ ...item, id: crypto.randomUUID(), createdAt: Date.now() }, ...current].slice(0, 30)).catch(() => toast.error(t('历史记录保存失败')))
   }
   const removeHistoryItem = (id: string) => {
-    void persistHistory((current) => current.filter((x) => x.id !== id)).then(() => toast.success(t('已删除该条记录'))).catch(() => toast.error(t('删除失败')))
+    const scope = isNimiManaged ? activeScopeRef.current : null
+    const removed = historyRef.current.find((x) => x.id === id)
+    void persistHistory((current) => current.filter((x) => x.id !== id))
+      .then(() => {
+        if (scope && removed && !scope.signal.aborted && activeScopeRef.current === scope) {
+          void removeUnreferencedNimiAssets(scope, [removed.imageUrl], {
+            recipe: recipeRef.current,
+            history: historyRef.current,
+            activeTask: activeTaskRef.current,
+          })
+        }
+        toast.success(t('已删除该条记录'))
+      })
+      .catch(() => toast.error(t('删除失败')))
   }
   const clearHistory = () => {
-    const lsKey = scopedLocalKey(HISTORY_KEY, storageScopeRef.current)
-    void persistHistory(() => []).then(() => { if (lsKey) localStorage.removeItem(lsKey); toast.success(t('已清空记录')) }).catch(() => toast.error(t('清空记录失败')))
+    const scope = isNimiManaged ? activeScopeRef.current : null
+    const removedUrls = historyRef.current.map((x) => x.imageUrl)
+    void persistHistory(() => [])
+      .then(() => {
+        if (!isNimiManaged) {
+          localStorage.removeItem(HISTORY_KEY)
+        } else if (scope && !scope.signal.aborted && activeScopeRef.current === scope) {
+          void removeUnreferencedNimiAssets(scope, removedUrls, {
+            recipe: recipeRef.current,
+            history: historyRef.current,
+            activeTask: activeTaskRef.current,
+          })
+        }
+        toast.success(t('已清空记录'))
+      })
+      .catch(() => toast.error(t('清空记录失败')))
   }
 
 
   const saveActive = async (value: ActiveTask | null) => {
-    const expectedScope = storageScopeRef.current
-    const dbName = scopedIdbName(expectedScope)
-    if (dbName === null) throw new Error('Nimi account storage is unavailable')
-    await idbWrite(TASK_KEY, value, dbName)
-    if (isNimiManaged && storageScopeRef.current !== expectedScope) return
+    if (isNimiManaged) {
+      const scope = activeScopeRef.current
+      if (!scope || scope.signal.aborted) {
+        throw new Error('Nimi account storage is unavailable')
+      }
+      await saveNimiStudioActiveTask(scope, value)
+      if (scope.signal.aborted || activeScopeRef.current !== scope) return
+      activeTaskRef.current = value
+      setActiveTask(value)
+      return
+    }
+    await idbWrite(TASK_KEY, value)
     activeTaskRef.current = value
     setActiveTask(value)
   }
   const completeGeneration = async (result: {imageUrl: string; modelUsed: string; providerUsed: GenerationHistoryItem['provider']}, record: ActiveTask, signal: AbortSignal) => {
-    signal.throwIfAborted()
+    const scope = isNimiManaged ? activeScopeRef.current : null
+    const effectiveSignal = scope ? AbortSignal.any([scope.signal, signal]) : signal
+    effectiveSignal.throwIfAborted()
     const imageUrl = await durableImage(result.imageUrl)
-    signal.throwIfAborted()
+    effectiveSignal.throwIfAborted()
     const id = taskHistoryId(record.task)
     await persistHistory((current) => {
-      signal.throwIfAborted()
+      effectiveSignal.throwIfAborted()
       return [{ id, createdAt: Date.now(), imageUrl, origin:record.origin, provider: result.providerUsed, model: result.modelUsed, prompt: record.prompt, recipeSummary: record.summary, snapshot: record.snapshot }, ...current.filter((x) => x.id !== id)].slice(0, 30)
     })
-    signal.throwIfAborted()
+    effectiveSignal.throwIfAborted()
     await saveActive(null)
     toast.success(t('角色图已完成并保存'))
   }
@@ -769,12 +814,16 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       describe: selected => effectiveRecipePrompt(selected,apiConfig.stylePreset,null), history,
       busy: isGenerating || !!activeTask, error: generationError,
       async save(selected, prompt) {
-        const expectedScope = storageScopeRef.current
-        const dbName = scopedIdbName(expectedScope)
-        if (dbName === null) throw new Error('Nimi account storage is unavailable')
-        await idbWrite(RECIPE_KEY, selected, dbName)
-        await idbWrite(NIMI_PROMPT_KEY, prompt, dbName)
-        if (storageScopeRef.current !== expectedScope) return
+        const scope = activeScopeRef.current
+        if (!scope || scope.signal.aborted) {
+          throw new Error('Nimi account storage is unavailable')
+        }
+        await saveNimiStudioRecipe(scope, selected)
+        await saveNimiStudioPrompt(scope, prompt)
+        if (scope.signal.aborted || activeScopeRef.current !== scope) return
+        lastSavedRecipeRef.current = selected
+        lastSavedPromptRef.current = prompt
+        recipeRef.current = selected
         setRecipe(selected)
         setCustomPrompt(prompt)
       },

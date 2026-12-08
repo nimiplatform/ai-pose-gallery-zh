@@ -1,8 +1,9 @@
 import type { RecipeState } from '@/types/gallery'
+import { NIMI_STORAGE_ASSET_PREFIX } from '../nimi/studio-storage'
 import { referenceImageUrl } from './recipeImages'
 
 export async function durableImage(url: string): Promise<string> {
-  if (url.startsWith('data:image/')) return url
+  if (url.startsWith('data:image/') || url.startsWith(NIMI_STORAGE_ASSET_PREFIX)) return url
   const response = await fetch(url.startsWith('nimi-app-asset://media/') ? url : referenceImageUrl(url))
   if (!response.ok) throw new Error('图片下载失败')
   const blob = await response.blob()

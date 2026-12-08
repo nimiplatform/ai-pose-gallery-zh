@@ -2,10 +2,6 @@ export const DEFAULT_IDB_NAME = 'pose_atlas_studio_db'
 const STORE_NAME = 'kv_store'
 const DB_VERSION = 1
 
-export function accountIdbName(accountScope: string): string {
-  return `${DEFAULT_IDB_NAME}:nimi:${encodeURIComponent(accountScope)}`
-}
-
 function openDb(dbName = DEFAULT_IDB_NAME): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(dbName, DB_VERSION)
