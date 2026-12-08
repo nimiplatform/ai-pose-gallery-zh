@@ -1,0 +1,81 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { submittedReferences, matchingDesktopResult } from '../src/lib/submittedReferences'
+import { effectiveRecipePrompt } from '../src/lib/recipePrompt'
+import type { GenerationHistoryItem, GenerationSnapshot, RecipeState } from '../src/types/gallery'
+
+const base: RecipeState = { portrait: null, costume: null, pose: null }
+const portrait = {
+  id: 'sample-face',
+  标题: '短发',
+  发型名称: '短发',
+  分区: '',
+  发长: '短发',
+  宽: 100,
+  高: 100,
+  字节数: 10,
+  精选: false,
+  热门: false,
+  缩略图: 'thumbs/p.webp',
+  原图: 'img/p.webp',
+  检索: '',
+}
+const pose = {
+  id: 'sample-stand',
+  体系: '全身单人',
+  姿势编号: 'P026',
+  分类: '站姿',
+  姿势名称: '单臂上举',
+  角度: '正面',
+  缩略图: 'thumbs/s.jpg',
+  原图: 'img/s.png',
+  检索: '',
+}
+const both: RecipeState = { ...base, portrait, pose }
+function history(recipe: RecipeState, prompt: string, origin?: 'desktop' | 'web'): GenerationHistoryItem {
+  return {
+    id: 'job-1',
+    createdAt: 0,
+    provider: 'nimi',
+    model: 'test',
+    prompt,
+    imageUrl: 'test.png',
+    recipeSummary: '',
+    origin,
+    snapshot: { recipe, prompt } as GenerationSnapshot,
+  }
+}
+test('Runtime references keep portrait, costume, pose and extra image order, including depth variants', () => {
+  const refs = submittedReferences({
+    ...both,
+    pose: { ...pose, useDepth: true },
+    extraImages: [{ id: 'blue', name: '蓝', url: 'data:image/png,blue' }],
+  })
+  assert.deepEqual(
+    refs.map((r) => [r.role, r.url]),
+    [
+      ['portrait', 'img/p.webp'],
+      ['pose', 'img/depth/s.webp'],
+      ['extra', 'data:image/png,blue'],
+    ],
+  )
+})
+test('a desktop result matches its submitted prompt and references; Web, historical or different drafts stay in history', () => {
+  const exact = history(both, '蓝衣', 'desktop')
+  const records = [history(both, '蓝衣', 'web'), history(both, '蓝衣'), exact]
+  assert.equal(matchingDesktopResult(records, both, '蓝衣'), exact)
+  assert.equal(matchingDesktopResult(records, { ...both, portrait: null }, '蓝衣'), undefined)
+  assert.equal(
+    matchingDesktopResult(records, { ...both, pose: { ...pose, useDepth: true } }, '蓝衣'),
+    undefined,
+  )
+  assert.equal(matchingDesktopResult(records, both, '绿衣'), undefined)
+  assert.equal(matchingDesktopResult([{ ...exact, snapshot: undefined }], both, '蓝衣'), undefined)
+})
+test('automatic wording follows the actual references; authored wording remains unchanged when a pose changes', () => {
+  const one = effectiveRecipePrompt({ ...base, portrait }, 'realistic', null)
+  const pair = effectiveRecipePrompt(both, 'realistic', null)
+  assert.notEqual(one, pair)
+  assert.match(pair, /单臂上举/)
+  assert.equal(effectiveRecipePrompt(both, 'realistic', '蓝衣橙围巾'), '蓝衣橙围巾')
+})
