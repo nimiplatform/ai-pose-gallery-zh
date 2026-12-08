@@ -1,0 +1,101 @@
+schema_version: 2
+app_id: io.github.nimiplatform.ai-pose-gallery-zh
+public_slug: io-github-nimiplatform-ai-pose-gallery-zh
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - native
+  - web
+locales:
+  en:
+    display_name: Pose & Character Atlas
+    summary: Combine poses, outfits and portraits from your PC library, preview the sheet and generate a character. The browser connects to that same workspace.
+  zh:
+    display_name: AI 角色参考与合成工作台
+    summary: 在电脑图库中搭配姿势、服装和人像，查看拼图，再用所选模型生成图像。浏览器可连接同一个工作台。
+surface_tone: auto
+app_access:
+  - runtime.consume
+  - integration.provide
+  - integration.consume
+ai_slots:
+  - slot_id: main
+    capability_contract: image.generate
+    label: Image Model
+    description: Generate character reference artwork from prompts and selected reference images.
+    required: true
+storage_policy:
+  kind: nimi-mediated-default
+build:
+  output_dir: dist/renderer
+  build_command: pnpm run build:web
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      build_command: pnpm run build:desktop
+      payload_path: dist-electron
+      runtime_entry: payload/main.js
+metadata:
+  icon: assets/app-icon.png
+  homepage_url: https://github.com/nimiplatform/ai-pose-gallery-zh
+  support_url: https://github.com/nimiplatform/ai-pose-gallery-zh/issues
+  storefront:
+    schema_version: 2
+    default_locale: en
+    primary_genre: creative-studio
+    secondary_genres: []
+    tag_ids: [image, editing]
+    brand: { accent_color: '#285E52', surface_tone: dark }
+    locales:
+      en:
+        tagline: Build a character from visual references.
+        highlights:
+          - id: references
+            title: Combine references
+            description: Pick gallery items or upload your own images and inspect the sheet.
+            showcase_id: reference-sheet
+          - id: generation
+            title: Save your character
+            description: Generate on the connected computer and review the saved image.
+            showcase_id: generated-character
+      zh:
+        tagline: 从一组参考，画出你的角色。
+        highlights:
+          - id: references
+            title: 搭配参考图
+            description: 挑选图库素材或传入自己的图片，先检查参考拼图。
+            showcase_id: reference-sheet
+          - id: generation
+            title: 保存角色图
+            description: 让电脑按提示词生成图像，打开历史检查结果。
+            showcase_id: generated-character
+    media:
+      capsule_wide:
+        default: assets/storefront/capsule.webp
+        alt: { zh: 深色背景上的三张彩色角色参考卡, en: Three colored character reference cards on a dark background }
+      hero_banner:
+        default: assets/storefront/hero.webp
+        focal_point: { x: 0.76, y: 0.50 }
+        alt: { zh: 姿势、服装与人像卡片并排叠放, en: "Layered pose, outfit and portrait reference cards" }
+      showcase:
+        - id: reference-sheet
+          kind: poster
+          target_carrier: hosted-web
+          is_fictional_sample: true
+          default: assets/storefront/reference-sheet.webp
+          title: { zh: 用自制几何图检查拼图, en: Preview a sheet of geometric references }
+          caption: { zh: 浏览器显示电脑按照当前配方合成的参考拼图。, en: The browser displays a sheet composed by the desktop gallery. }
+          alt: { zh: 真实图库 Web 预览窗口中的参考拼图。, en: Reference sheet in the live gallery Web preview. }
+        - id: generated-character
+          kind: poster
+          target_carrier: desktop
+          is_fictional_sample: true
+          default: assets/storefront/generated-character.webp
+          title: { zh: 从平面圆到立体静物, en: From a flat circle to a still life }
+          caption: { zh: 在桌面对比自制平面圆与根据它生成的立体静物。, en: The desktop comparison shows an original flat circle and the still life generated from it. }
+          alt: { zh: 自制红色平面圆与生成的红球和青色方块并排展示。, en: An original red circle alongside the generated sphere and teal cube. }
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:1628
+  web:
+    command: pnpm run dev:web-renderer

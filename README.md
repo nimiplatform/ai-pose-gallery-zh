@@ -1,5 +1,27 @@
 # AI 角色参考与合成工作台 · 中文版（3合1）
 
+## Nimi 同机 Web 开发
+
+先用 `pnpm exec nimi-app dev --shell electron` 打开持有图库的开发登记，再从同一仓库执行 `pnpm exec nimi-app dev --platform web` 并访问输出的 App URL。在源码 Home 的「集成」允许此 Web 登记读取 Pose Atlas · 桌面图库并执行所需操作。网页的目录、缩略图、拼图、上传、生成和历史读取走受保护的集成；图片任务由桌面 App 提交 Nimi Runtime，结果保存在该登记原有的图库历史中。
+
+`pnpm run build:web:release` 输出可独立发布的网页界面。Web 资源中不含本机图片、完整索引或开发中间件。桌面 `pnpm run build:desktop` 将窗口入口、renderer、索引、缩略图和本地图像收进 Windows payload 的 `dist-electron/renderer`；CharaDB 与ギア动漫服装继续按上游索引访问在线来源。
+
+旧浏览器的草稿和历史保存在原来源，新工作区的「导出此浏览器的旧版记录」提供用户发起的本地 JSON 导出。新浏览器读取已授权 PC 图库的结果。断开桌面工作区后可以在原网页重新连接。
+
+## Nimi 桌面开发
+
+基线为 anhao/ai-pose-gallery-zh 的 main 提交 `8b6243fb8d5329f4ed12efa1b1f1137908d49c92`。原项目未发布 Release 或版本标签。
+
+在 Windows x64 使用 Node 24.22.3 和 pnpm 10.34.7。此开发分支的 SDK、Kit、Windows 原生桥与 App Tools 通过 `pnpm-workspace.yaml` 指向批次共享的本地包。安装后使用 `pnpm exec nimi-app dev --shell electron` 启动。已有登记时先列出登记，再用对应的 `--resume` 恢复本机数据。
+
+图库、参考拼图和合成记录沿用现有业务数据结构，配方和历史保存在当前开发登记的 Electron 档案。Nimi 模型由 Home 管理，桌面与 Web 的模型设置都显示图库的正式配置。文本生图可直接提交提示词，带参考图的请求需要模型明确支持相应图片数量。桌面通过 Runtime 按人像、服装、姿势、附加图的顺序上传独立参考；静态 WebP/GIF 解码为保持原尺寸与透明通道的 PNG，原文件留在本机。桌面结果区按提交时的参考与提示词匹配当前草稿；网页任务与旧记录保留在历史，可查看提交快照。
+
+桌面模式没有直接 API 密钥入口。原项目网站开发命令移至 `pnpm dev:upstream`。PixAI 专用任务、直接供应商参数和自定义 ComfyUI 工作流由原项目承载。图库素材的独立使用条件与原项目一致。
+
+本分支用 `pnpm exec nimi-app check`、`pnpm exec nimi-app test` 和 `pnpm run build:desktop` 验证开发态。桌面构建输出 renderer、main 与 preload。
+
+Windows Electron 开发态已实测原合成台用本机模型生成 1024 × 1024 图像，并用隔离测试登记中的两张自制参考图通过 Gemini 生成同尺寸图像。原登记重开后保留既有配方与生成历史。
+
 > **姿势库（1,439 张素体白模 + 1,439 张深度图 Depth） + 服装库（3,224 套：ギア写实 1,407 + Shisei 中国历代 57 套/227 视角 + ギア动漫 1,320 + CharaDB 二次元 440） + 人像库（1,499 位） = 6,162 条全中文参考数据 / 12,022 张本地高清图，另有 1,760 张来源站点参考图**，集成 **5 大 AI 图像协议直连工作台** 与 **原生 ComfyUI 自定义节点插件（`custom_nodes`）**。
 
 ![画廊总览预览](docs/preview.jpg)
