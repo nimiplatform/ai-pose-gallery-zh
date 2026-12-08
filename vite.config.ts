@@ -1,3 +1,4 @@
+import { nimiAppVitePlugin } from '@nimiplatform/app-tools/vite'
 import fs from 'node:fs'
 import { handleProxy as forwardProxy } from './functions/api/proxy.ts'
 import path from 'node:path'
@@ -5,7 +6,7 @@ import { Readable } from 'node:stream'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, type Plugin, type UserConfig } from 'vite'
 
 const MIME: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
@@ -23,7 +24,7 @@ const MIME: Record<string, string> = {
 // 开发与预览时：
 // 1. 直接挂载仓库根目录下的 data/、thumbs/、img/，避免拷贝 6.8 GB 素材
 // 2. 提供 /api/proxy 同源转发接口，解决 DashScope (Qwen) / 火山方舟 (Doubao) 官方接口的浏览器 CORS 限制
-function localAssetsAndProxyPlugin(): Plugin {
+function localAssetsAndProxyPlugin(nimiManaged: boolean): Plugin {
   const rootDir = import.meta.dirname
   const prefixes = ['/data/', '/thumbs/', '/img/', '/og-cover.jpg', '/robots.txt', '/sitemap.xml']
 
@@ -52,18 +53,35 @@ function localAssetsAndProxyPlugin(): Plugin {
 
   const serve = (req: any, res: any, next: any) => {
     const rawUrl = (req.url || '').split('?')[0]
-    if (rawUrl === '/api/proxy') {
+    if (!nimiManaged && rawUrl === '/api/proxy') {
       void handleProxy(req, res)
       return
     }
-    const decoded = decodeURIComponent(rawUrl)
-    if (!prefixes.some((p) => decoded === p || decoded.startsWith(p))) {
-      return next()
+    let decoded: string
+    try {
+      decoded = decodeURIComponent(rawUrl)
+    } catch {
+      res.writeHead(400).end()
+      return
     }
-    const filePath = path.join(rootDir, decoded)
-    if (!filePath.startsWith(rootDir + path.sep) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-      res.statusCode = 404
-      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+    const prefix = prefixes.find(p => p.endsWith('/') ? decoded.startsWith(p) : decoded === p)
+    if (!prefix) return next()
+
+    const assetRoot = path.join(rootDir, prefix.endsWith('/') ? prefix : '.')
+    const file = path.join(rootDir, decoded)
+    const isWithin = (dir: string, candidate: string) => {
+      const relative = path.relative(dir, candidate)
+      return relative !== '' && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)
+    }
+    let filePath: string
+    try {
+      if (!isWithin(assetRoot, file)) throw new Error('Invalid asset path')
+      filePath = fs.realpathSync(file)
+      if (!isWithin(fs.realpathSync(assetRoot), filePath) || !fs.statSync(filePath).isFile()) {
+        throw new Error('Invalid asset file')
+      }
+    } catch {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('Asset not found')
       return
     }
@@ -101,35 +119,60 @@ const comfyProxy = {
   },
 }
 
-export default defineConfig({
-  publicDir: false,
-  plugins: [
-    localAssetsAndProxyPlugin(),
-    tanstackRouter({ target: 'react', autoCodeSplitting: true }),
-    react(),
-    tailwindcss(),
-  ],
-  resolve: {
-    alias: { '@': path.resolve(import.meta.dirname, './src') },
-  },
-  build: {
-    rolldownOptions: {
-      output: {
-        codeSplitting: {
-          groups: [
-            { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
-            { name: 'tanstack-vendor', test: /node_modules[\\/]@tanstack[\\/]/ },
-            { name: 'ui-vendor', test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react|sonner)[\\/]/ },
-          ],
+export default defineConfig(({ command, mode }) => {
+  const release = mode === 'web-release'
+  const web = mode === 'nimi-web'
+  const managed = web || release || mode === 'nimi'
+  if (release && command !== 'build') {
+    throw new Error('Hosted Web release configuration requires a build.')
+  }
+  if (web && command === 'serve' && process.env.NIMI_WEB_LOCAL_DEV !== '1') {
+    throw new Error('Launch the Web renderer with pnpm exec nimi-app dev --platform web.')
+  }
+  const product: UserConfig = {
+    cacheDir: `node_modules/.vite-${mode}`,
+    publicDir: false,
+    plugins: [
+      ...(managed ? [nimiAppVitePlugin({
+        root: import.meta.dirname,
+        ...(release ? { credentialMode: 'same-origin-cookie' as const, release: true } : {}),
+      })] : []),
+      ...(!release && !web ? [localAssetsAndProxyPlugin(managed)] : []),
+      ...(managed ? [{
+        name: 'pose-atlas-managed-entry',
+        transformIndexHtml: { order: 'pre' as const, handler(html: string) {
+          const clean = html.replace(/<script defer src="https:\/\/u\.authbox\.cn[^>]*><\/script>/g, '')
+          return web || release ? clean.replace('/src/main.tsx', '/src/web/main.tsx') : clean
+        } },
+      }] : []),
+      tanstackRouter({ target: 'react', autoCodeSplitting: true }),
+      react(),
+      tailwindcss(),
+    ],
+    resolve: {
+      alias: { '@': path.resolve(import.meta.dirname, './src') },
+    },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: 'tanstack-vendor', test: /node_modules[\\/]@tanstack[\\/]/ },
+              { name: 'ui-vendor', test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react|sonner)[\\/]/ },
+            ],
+          },
         },
       },
     },
-  },
-  server: {
-    port: 5173,
-    proxy: comfyProxy,
-  },
-  preview: {
-    proxy: comfyProxy,
-  },
+    server: {
+      port: 5173,
+      watch: { ignored: ['**/dist-electron/**', '**/dist/**', '**/.nimi/local/**'] },
+      proxy: managed ? undefined : comfyProxy,
+    },
+    preview: {
+      proxy: managed ? undefined : comfyProxy,
+    },
+  }
+  return product
 })

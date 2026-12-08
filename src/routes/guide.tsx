@@ -1,3 +1,4 @@
+import { isNimiManaged } from '@/nimi/runtime'
 import { createFileRoute } from '@tanstack/react-router'
 import { Section } from '@/components/common/FormSection'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -35,7 +36,7 @@ function GuidePage() {
           <Badge>{t('3. 姿势 + 附图')}</Badge>
           <h3 className="mt-2 text-sm font-semibold">{t('动作姿势库 (1,439)')}</h3>
           <p className="mt-1 text-xs text-muted-foreground">
-            {t('挑选 5 视角 3D 素体白模或深度图（Depth），结合云端 API 或本地 ComfyUI 一键生成角色立绘。')}
+            {isNimiManaged ? t('选择素体白模、深度图或自己上传的图片，用 Nimi 的图像模型生成角色图。') : t('挑选 5 视角 3D 素体白模或深度图（Depth），结合云端 API 或本地 ComfyUI 一键生成角色立绘。')}
           </p>
         </div>
       </Section>
@@ -55,7 +56,7 @@ function GuidePage() {
           </p>
           <p>
             <strong className="text-foreground">{t('3. 隐私保护与使用者责任归属：')}</strong>
-            {t('本工作台为纯前端本地应用，所有 AI 生图请求均由使用者自行配置的云端 API Key 或使用者本机 ComfyUI 环境直接执行，平台不收集、不存储任何用户上传的图片或生成结果。')}
+            {isNimiManaged ? t('生成时会向 Nimi 所选模型提交提示词和引用图片。配方与结果保存在此应用档案中。') : t('本工作台为纯前端本地应用，所有 AI 生图请求均由使用者自行配置的云端 API Key 或使用者本机 ComfyUI 环境直接执行，平台不收集、不存储任何用户上传的图片或生成结果。')}
             <strong className="text-foreground">{t('因使用者违规使用或不当传播所产生的一切法律责任，均由使用者本人独立承担，与本项目及维护者无关。')}</strong>
           </p>
         </div>

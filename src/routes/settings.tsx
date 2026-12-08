@@ -1,3 +1,4 @@
+import { isNimiManaged, openImageModelSettings } from '@/nimi/runtime'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   CheckIcon,
@@ -24,11 +25,28 @@ import { COMFY_CONNECTION_LABELS } from '@/store/useComfyConnection'
 import { t } from '@/i18n'
 
 export const Route = createFileRoute('/settings')({
-  staticData: { title: 'API 配置' },
-  component: SettingsPage,
+  staticData: { title: isNimiManaged ? '图像模型' : 'API 配置' },
+  component: isNimiManaged ? NimiSettingsPage : SettingsPage,
 })
 
 const PROVIDER_ORDER: ImageProviderId[] = ['gemini', 'gpt', 'qwen', 'doubao', 'pixai', 'comfyui']
+
+function NimiSettingsPage() {
+  return (
+    <>
+      <PageHeader title={t('图像模型')} />
+      <Section title={t('Nimi 模型')} className="@lg/section:grid-cols-1">
+        <p className="text-sm text-muted-foreground">{t('选择 Nimi 的图像模型。使用参考图时，请选择支持相应图片数量的模型。')}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <nimi-model-pill slot-id="main" />
+          <Button variant="outline" type="button" onClick={() => void openImageModelSettings().catch((error: Error) => toast.error(error.message))}>
+            {t('打开 Nimi 模型设置')}
+          </Button>
+        </div>
+      </Section>
+    </>
+  )
+}
 
 function SettingsPage() {
   const { apiConfig, updateApiConfig, updateProviderConfig, comfyConnection } = useStudio()

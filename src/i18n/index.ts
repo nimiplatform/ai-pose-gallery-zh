@@ -64,6 +64,10 @@ async function loadJson(url: string): Promise<Dict> {
 
 async function loadResources(lang: Lang): Promise<Pick<State, 'ui' | 'data'>> {
   if (lang === 'zh') return { ui: {}, data: EMPTY }
+  if (import.meta.env?.MODE === 'nimi-web' || import.meta.env?.MODE === 'web-release') {
+    const strings = lang === 'en' ? await import('./locales/gallery-web-en') : await import('./locales/gallery-web-th')
+    return { ui:strings.default, data:EMPTY }
+  }
   const [ui, poses, costumes, terms] = await Promise.all([
     (lang === 'en' ? import('./locales/en') : import('./locales/th')).then((m) => m.default as Dict),
     loadJson(`/data/i18n/${lang}/poses.json`),

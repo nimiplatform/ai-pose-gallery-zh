@@ -1,5 +1,7 @@
+import { initNimiDesktopShell } from '@/nimi/runtime'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createRouter, RouterProvider } from '@tanstack/react-router'
+import { createHashHistory, createRouter, RouterProvider } from '@tanstack/react-router'
+import { startGalleryProvider } from '@/nimi/gallery-provider'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ThemeProvider } from '@/components/theme/ThemeProvider'
@@ -21,6 +23,7 @@ const queryClient = new QueryClient({
 
 const router = createRouter({
   routeTree,
+  ...(location.protocol === 'atlas:' ? { history: createHashHistory() } : {}),
   context: { queryClient },
   defaultPreload: 'intent',
   defaultPreloadStaleTime: 0,
@@ -36,15 +39,20 @@ declare module '@tanstack/react-router' {
   }
 }
 
+function Gallery() {
+  return <ThemeProvider>
+    <QueryClientProvider client={queryClient}>
+      <StudioProvider>
+        <RouterProvider router={router} />
+      </StudioProvider>
+    </QueryClientProvider>
+  </ThemeProvider>
+}
+
 // 默认中文无需等待；选择了英文 / 泰文时先加载对应文案再渲染
-void initI18n().finally(() => createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ThemeProvider>
-      <QueryClientProvider client={queryClient}>
-        <StudioProvider>
-          <RouterProvider router={router} />
-        </StudioProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
-  </StrictMode>
+initNimiDesktopShell()
+startGalleryProvider()
+const root = createRoot(document.getElementById('root')!)
+void initI18n().finally(() => root.render(
+  <StrictMode><Gallery /></StrictMode>
 ))

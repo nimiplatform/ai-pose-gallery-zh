@@ -25,6 +25,7 @@ export function ReferenceComparisonDialog({ result, open, onOpenChange }: Props)
           <DialogPrimitive.Close asChild><Button variant="ghost" className="min-h-11 min-w-11" aria-label={t('关闭参考对比')}><XIcon className="size-4" /></Button></DialogPrimitive.Close>
         </div>
         <DialogPrimitive.Description className="shrink-0 text-xs text-muted-foreground">{t('参考来自这次生成保存的提交快照。两图共同缩放与移动，按原比例显示。')}</DialogPrimitive.Description>
+        {result && <details className="shrink-0 text-xs text-muted-foreground"><summary className="cursor-pointer">{t('查看这次提交的提示词与来源')}</summary><p className="mt-1">{t(result.origin==='web'?'网页提交':result.origin==='desktop'?'桌面提交':'历史记录')} · {result.model}</p><p className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap">{result.prompt}</p></details>}
         {result && <ComparisonContent key={result.id} result={result} />}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>

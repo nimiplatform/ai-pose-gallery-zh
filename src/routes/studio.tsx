@@ -1,3 +1,6 @@
+import { imageDownloadName } from '@/lib/persistentImages'
+import { matchingDesktopResult, sameReferenceSelection, submittedReferences } from '@/lib/submittedReferences'
+import { isNimiManaged, useNimiRuntimeReady } from '@/nimi/runtime'
 import { PIXAI_FLASH_MODEL } from '@/services/pixai'
 import { ReferenceComparisonDialog } from '@/components/common/ReferenceComparisonDialog'
 import { ImageViewer } from '@/components/common/ImageViewer'
@@ -91,7 +94,8 @@ function StudioPage() {
     history,
     customPrompt,
     setCustomPrompt,
-    previewUrl,
+    generationOrigin,
+    attemptedDraft,
     isGenerating,
     generatingModel,
     generationProgress,
@@ -118,7 +122,6 @@ function StudioPage() {
     clearHistory,
   } = useStudio()
   const [comparisonResult, setComparisonResult] = useState<GenerationHistoryItem | null>(null)
-  const previewResult = history.find((item) => item.imageUrl === previewUrl)
   const qc = useQueryClient()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const comfyFileInputRef = useRef<HTMLInputElement | null>(null)
@@ -131,6 +134,7 @@ function StudioPage() {
   const [showReferenceErrors, setShowReferenceErrors] = useState(false)
   const referenceErrorsRef = useRef<HTMLDivElement | null>(null)
 
+  const runtimeReady = useNimiRuntimeReady()
   const activeProvider = apiConfig.activeProvider
   const providerMeta = PROVIDER_META[activeProvider]
   const providerCfg = apiConfig.providers[activeProvider]
@@ -138,9 +142,14 @@ function StudioPage() {
   const gptModel = gptCfg.model === 'custom' ? gptCfg.customModel.trim() : gptCfg.model
   const supportsInputFidelity = Boolean(getGptInputFidelity(gptModel, 'high') || getGptInputFidelity(gptModel, 'low'))
 
-  const activeWorkflowImages = activeProvider === 'comfyui' && recipe.workflowImagesIdentity === workflowIdentity(apiConfig.comfyuiParams.workflowJson) ? Object.values(recipe.workflowImages || {}) : []
-  const defaultPrompt = buildRecipePrompt(activeProvider === 'pixai' ? { ...recipe, extraImages: [] } : recipe, apiConfig.stylePreset, activeWorkflowImages)
+  const activeWorkflowImages = !isNimiManaged && activeProvider === 'comfyui' && recipe.workflowImagesIdentity === workflowIdentity(apiConfig.comfyuiParams.workflowJson) ? Object.values(recipe.workflowImages || {}) : []
+  const defaultPrompt = buildRecipePrompt(!isNimiManaged && activeProvider === 'pixai' ? { ...recipe, extraImages: [] } : recipe, apiConfig.stylePreset, activeWorkflowImages)
   const prompt = customPrompt ?? defaultPrompt
+  const previewResult = isNimiManaged ? matchingDesktopResult(history,recipe,prompt) : history[0]
+  const previewUrl = previewResult?.imageUrl
+  const currentAttempt = !isNimiManaged || (generationOrigin==='desktop' && attemptedDraft?.prompt===prompt && sameReferenceSelection(attemptedDraft.recipe,recipe))
+  const currentGenerating = isGenerating && currentAttempt
+  const currentError = currentAttempt ? generationError : ''
   const [recoveryTaskId, setRecoveryTaskId] = useState('')
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [extraUrlInput, setExtraUrlInput] = useState('')
@@ -291,7 +300,7 @@ function StudioPage() {
     }
   }
 
-  const missingReferences = activeProvider === 'comfyui' ? [
+  const missingReferences = isNimiManaged ? [] : activeProvider === 'comfyui' ? [
     { label: '人像', node: apiConfig.comfyuiParams.portraitNodeId, image: recipe.portrait },
     { label: '服装', node: apiConfig.comfyuiParams.costumeNodeId, image: recipe.costume },
     { label: '姿势', node: apiConfig.comfyuiParams.poseNodeId, image: recipe.pose },
@@ -407,8 +416,28 @@ function StudioPage() {
     }
   }
 
+  const stylePresetField = (
+    <Field label={t('画风预设')}>
+      <Select
+        value={apiConfig.stylePreset}
+        onValueChange={(v) => updateApiConfig({ stylePreset: v })}
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(STYLE_PRESETS).map(([key, info]) => (
+            <SelectItem key={key} value={key}>
+              {t(info.label)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  )
+
   const handleGenerate = () => {
-    if (activeProvider === 'comfyui') {
+    if (!isNimiManaged && activeProvider === 'comfyui') {
       const cp = apiConfig.comfyuiParams
       const workflowImages = recipe.workflowImagesIdentity === workflowIdentity(cp.workflowJson) ? recipe.workflowImages || {} : {}
       const selected = [recipe.portrait ? cp.portraitNodeId : '', recipe.costume ? cp.costumeNodeId : '', recipe.pose ? cp.poseNodeId : '', ...Object.keys(workflowImages)].filter((id) => id && id !== 'none')
@@ -428,10 +457,10 @@ function StudioPage() {
       <PageHeader
         title={t('AI 角色合成台')}
         actions={
-          activeProvider === 'comfyui' ? <ComfyConnectionStatus compact /> : <Button variant="outline" size="sm" asChild>
+          !isNimiManaged && activeProvider === 'comfyui' ? <ComfyConnectionStatus compact /> : <Button variant="outline" size="sm" asChild>
             <Link to="/settings">
               <KeyRoundIcon className="size-4" />
-              {providerCfg.apiKey.trim() ? t('{name} 已配置', { name: providerMeta.shortName }) : t('配置 API Key')}
+              {isNimiManaged ? t('图像模型') : providerCfg.apiKey.trim() ? t('{name} 已配置', { name: providerMeta.shortName }) : t('配置 API Key')}
             </Link>
           </Button>
         }
@@ -783,7 +812,12 @@ function StudioPage() {
             </div>
           </Section>
 
-          {/* 2. 协议、模型与可折叠高级参数 */}
+          {isNimiManaged ? (
+            <Section title={t('2. 模型与参数')} className="@lg/section:grid-cols-1">
+              <p className="text-sm text-muted-foreground">{t('Nimi 会将所选参考图按配方顺序交给图像模型。')}</p>
+              {stylePresetField}
+            </Section>
+          ) : (
           <Section
             title={t('2. 模型与参数')}
             actions={
@@ -989,23 +1023,7 @@ function StudioPage() {
               </>}
             </>}
 
-            <Field label={t('画风预设')}>
-              <Select
-                value={apiConfig.stylePreset}
-                onValueChange={(v) => updateApiConfig({ stylePreset: v })}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(STYLE_PRESETS).map(([key, info]) => (
-                    <SelectItem key={key} value={key}>
-                      {t(info.label)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+            {stylePresetField}
 
             {activeProvider === 'comfyui' && (
               <>
@@ -1445,6 +1463,8 @@ function StudioPage() {
             )}
           </Section>
 
+          )}
+
           {/* 3. 提示词与生成按钮 */}
           <Section
             title={t('3. 提示词 (Prompt)')}
@@ -1478,7 +1498,7 @@ function StudioPage() {
 
             <Button
               onClick={handleGenerate}
-              disabled={!hydrated || !!activeTask || isGenerating || uploadingSlot !== null}
+              disabled={!hydrated || !runtimeReady || !!activeTask || isGenerating || uploadingSlot !== null}
               className="h-11 w-full text-sm font-semibold"
             >
               {isGenerating ? (
@@ -1499,12 +1519,12 @@ function StudioPage() {
         {/* 右栏：专注展示 AI 生成结果与生成状态 */}
         <div className="min-w-0 space-y-4 lg:col-span-5">
           <Section
-            title={t('生成结果')}
+            title={t('当前配方的生成结果')}
             className="@lg/section:grid-cols-1"
             actions={
-              previewUrl && !isGenerating ? (
+              previewUrl && !currentGenerating ? (
                 <Button variant="outline" size="sm" asChild>
-                  <a href={previewUrl} download="image.png">
+                  <a href={previewUrl} download={imageDownloadName('image',previewUrl)}>
                     <DownloadIcon className="size-3.5" />
                     {t('下载图片')}
                   </a>
@@ -1512,9 +1532,10 @@ function StudioPage() {
               ) : null
             }
           >
-            {previewResult && !isGenerating && <Button className="min-h-11" variant="outline" onClick={() => setComparisonResult(previewResult)}>{t('对比参考')}</Button>}
+            {isGenerating && generationOrigin==='web' && <p role="status" className="text-sm text-muted-foreground">{t('网页正在生成，完成后可在生成记录查看。')}</p>}
+            {previewResult && !currentGenerating && <Button className="min-h-11" variant="outline" onClick={() => setComparisonResult(previewResult)}>{t('对比参考')}</Button>}
             <div className="relative flex min-h-[340px] items-center justify-center overflow-hidden rounded-2xl bg-background p-4 sm:min-h-[460px]">
-              {isGenerating ? (
+              {currentGenerating ? (
                 <div className="flex flex-col items-center gap-3 text-center">
                   <div className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                     <LoaderCircleIcon className="size-6 animate-spin" />
@@ -1545,7 +1566,7 @@ function StudioPage() {
                     </p>
                   </div>
                 </div>
-              ) : generationError ? (
+              ) : currentError ? (
                 <div className="flex max-w-md flex-col items-center gap-2 text-center">
                   <CircleAlertIcon className="size-7 text-destructive" />
                   <div className="text-sm font-semibold text-destructive">{t('生成失败')}</div>
@@ -1563,19 +1584,19 @@ function StudioPage() {
               ) : (
                 <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
                   <SparklesIcon className="size-7 opacity-35" />
-                  <span className="text-xs">{t('点击「生成角色图」后在此处展示生成结果')}</span>
+                  <span className="text-xs">{t('当前参考图和提示词还没有对应的桌面结果。可生成新图，或在下方查看其他记录。')}</span>
                 </div>
               )}
             </div>
           </Section>
           {activeTask && <Section title={t('待确认任务')} className="@lg/section:grid-cols-1">
-            <p className="break-all text-xs">{activeTask.task ? t('任务 {id}：刷新后查询原任务，不重复提交。', { id: activeTask.task.provider === 'pixai' ? activeTask.task.taskId : activeTask.task.promptId }) : t('提交结果未知或提交前被中断，请核对后端队列；不会自动重试提交。')}</p>
+            <p className="break-all text-xs">{activeTask.task ? t('任务 {id}：刷新后查询原任务，不重复提交。', { id: activeTask.task.provider === 'nimi' ? activeTask.task.jobId : activeTask.task.provider === 'pixai' ? activeTask.task.taskId : activeTask.task.promptId }) : t('提交结果未知或提交前被中断，请核对后端队列；不会自动重试提交。')}</p>
             {!activeTask.task && activeTask.provider === 'pixai' && <div className="flex flex-wrap gap-2">
               <Input aria-label={t('PixAI 任务编号')} placeholder={t('已确认的 PixAI 任务编号')} value={recoveryTaskId} onChange={(e) => setRecoveryTaskId(e.target.value)} />
               <Button disabled={isGenerating || !recoveryTaskId.trim()} onClick={() => void recoverPixAiTask(recoveryTaskId)}>{t('按编号恢复（只查询）')}</Button>
             </div>}
             <div className="flex flex-wrap gap-2">
-              <Button disabled={isGenerating || !activeTask.task} onClick={() => void resumeGeneration()}>{t('恢复跟踪')}</Button>
+              <Button disabled={!runtimeReady || isGenerating || !activeTask.task} onClick={() => void resumeGeneration()}>{t('恢复跟踪')}</Button>
               <Button variant="outline" disabled={!isGenerating} onClick={() => void stopTracking()}>{t('暂停跟踪（保留记录）')}</Button>
               <Button variant="outline" disabled={isGenerating} onClick={() => void abandonTask()}>{t('放弃记录（不取消服务器任务）')}</Button>
             </div>
@@ -1626,6 +1647,7 @@ function StudioPage() {
 
               <div className="mt-2 space-y-1.5 px-0.5">
                 <div className="truncate text-xs font-medium">{h.recipeSummary}</div>
+                <p className="text-xs text-muted-foreground">{t(h.origin==='web'?'网页提交':h.origin==='desktop'?'桌面提交':'历史记录')} · {h.snapshot ? t('{n} 张参考图',{n:submittedReferences(h.snapshot.recipe).length}) : t('未保存参考快照')}</p>
                 <Button variant="outline" className="min-h-11 w-full" onClick={() => setComparisonResult(h)}>{t('对比参考')}</Button>
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
@@ -1640,7 +1662,7 @@ function StudioPage() {
                   </button>
                   <a
                     href={h.imageUrl}
-                    download={`character-${h.id}.png`}
+                    download={imageDownloadName(`character-${h.id}`,h.imageUrl)}
                     className="flex h-7 items-center justify-center rounded-lg bg-primary/10 text-[11px] font-medium whitespace-nowrap text-primary transition hover:bg-primary/20"
                   >
                     {t('下载')}

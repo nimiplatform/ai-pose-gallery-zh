@@ -174,9 +174,10 @@ export interface ApiConfig {
 }
 
 export interface GenerationHistoryItem {
+  origin?: 'desktop' | 'web'
   id: string
   createdAt: number
-  provider: ImageProviderId
+  provider: ImageProviderId | 'nimi'
   model: string
   prompt: string
   imageUrl: string

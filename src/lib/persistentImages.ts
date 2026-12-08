@@ -3,10 +3,14 @@ import { referenceImageUrl } from './recipeImages'
 
 export async function durableImage(url: string): Promise<string> {
   if (url.startsWith('data:image/')) return url
-  const response = await fetch(referenceImageUrl(url))
+  const response = await fetch(url.startsWith('nimi-app-asset://media/') ? url : referenceImageUrl(url))
   if (!response.ok) throw new Error('图片下载失败')
   const blob = await response.blob()
   if (!blob.type.startsWith('image/')) throw new Error('引用不是图片')
+  return blobDataUrl(blob)
+}
+
+export function blobDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
@@ -25,4 +29,9 @@ export async function durableRecipe(recipe: RecipeState) {
   }
   for (const image of [...(next.extraImages || []), ...Object.values(next.workflowImages || {})]) image.url = await durableImage(image.url)
   return next
+}
+
+export function imageDownloadName(stem:string, src:string) {
+  const type=/^data:image\/(jpeg|png|webp|gif)[;,]/i.exec(src)?.[1].toLowerCase()
+  return type ? stem+'.'+(type==='jpeg'?'jpg':type) : stem
 }

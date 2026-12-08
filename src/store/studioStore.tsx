@@ -1,3 +1,7 @@
+import { effectiveRecipePrompt } from '@/lib/recipePrompt'
+import { bindDesktopStudio } from '@/nimi/gallery-provider'
+import { getNimiRuntimeScenarioJobTerminalStatusFromError } from '@nimiplatform/sdk/runtime'
+import { generateNimiCharacterImage, isNimiManaged, resumeNimiCharacterImage, useNimiRuntimeReady } from '@/nimi/runtime'
 import { PIXAI_MODEL, PixAiRejectedError, PixAiTerminalError, resumePixAiTask, } from '@/services/pixai'
 import { DEFAULT_API_CONFIG, mergeStoredConfig, shouldEnableProxyByDefault } from './studioConfig'
 import { migrateActiveTask, taskHistoryId, type ActiveTask } from '@/lib/generationTask'
@@ -28,7 +32,6 @@ import {
   ComfySubmissionRejectedError,
   type GenerationProgress,
   PROVIDER_META,
-  stitchRecipeCanvas,
 } from '@/services/aiGenerator'
 import type {
   ApiConfig,
@@ -50,6 +53,7 @@ import type {
 import { costumeName, portraitStyle, poseName, t, term, tn } from '@/i18n'
 
 const CFG_KEY = 'pose_atlas_api_config_v3'
+const NIMI_PROMPT_KEY = 'pose_atlas_nimi_prompt_v1'
 const RECIPE_KEY = 'pose_atlas_recipe_v3'
 const HISTORY_KEY = 'pose_atlas_history_v3'
 const TASK_KEY = 'pose_atlas_active_task_v1'
@@ -77,14 +81,13 @@ interface StudioContextValue {
   // 全局持久化的合成台状态（切换页面不丢失、不断开请求）
   customPrompt: string | null
   setCustomPrompt: (val: string | null) => void
-  previewUrl: string
-  setPreviewUrl: (url: string) => void
+  generationOrigin: GenerationHistoryItem['origin']
+  attemptedDraft: {recipe:RecipeState;prompt:string}|null
   isGenerating: boolean
   generatingModel: string
   generationProgress: GenerationProgress | null
   generationError: string
   startGeneration: (overridePrompt?: string) => Promise<void>
-  refreshStitchPreview: () => Promise<void>
   setPortrait: (item: PortraitItem | null) => void
   setCostume: (item: CostumeItem | null) => void
   setPose: (item: PoseItem | null) => void
@@ -149,7 +152,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   })
 
   const [comfyConnectionVisible, setComfyConnectionVisible] = useState(false)
-  const { comfyConnection, checkComfyConnection } = useComfyConnection(apiConfig.providers.comfyui.baseUrl, apiConfig.providers.comfyui.apiKey, comfyConnectionVisible && apiConfig.activeProvider === 'comfyui')
+  const { comfyConnection, checkComfyConnection } = useComfyConnection(apiConfig.providers.comfyui.baseUrl, apiConfig.providers.comfyui.apiKey, !isNimiManaged && comfyConnectionVisible && apiConfig.activeProvider === 'comfyui')
 
   const [safeMode, setSafeMode] = useState<boolean>(() => {
     try {
@@ -167,15 +170,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
 
   // 提升到根部 Provider 的生成状态，路由切换不会卸载或中断
   const [customPrompt, setCustomPrompt] = useState<string | null>(null)
-  const [previewUrl, setPreviewUrl] = useState<string>(() => {
-    try {
-      const raw = localStorage.getItem(HISTORY_KEY)
-      const list = raw ? JSON.parse(raw) : []
-      return list[0]?.imageUrl || ''
-    } catch {
-      return ''
-    }
-  })
+  const [attemptedDraft,setAttemptedDraft] = useState<{recipe:RecipeState;prompt:string}|null>(null)
+  const [generationOrigin, setGenerationOrigin] = useState<GenerationHistoryItem['origin']>()
   const [isGenerating, setIsGenerating] = useState(false)
   const [generatingModel, setGeneratingModel] = useState('')
   const [generationProgress, setGenerationProgress] = useState<GenerationProgress | null>(null)
@@ -195,7 +191,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       idbRead<RecipeState>(RECIPE_KEY),
       idbRead<GenerationHistoryItem[]>(HISTORY_KEY),
       idbRead<ActiveTask | null>(TASK_KEY),
-    ]).then(([savedRecipe, savedHistory, savedTask]) => {
+      isNimiManaged ? idbRead<string | null>(NIMI_PROMPT_KEY) : undefined,
+    ]).then(([savedRecipe, savedHistory, savedTask, savedPrompt]) => {
       if (!active) return
       if (savedRecipe) {
         if (savedRecipe.pose?.useDepth !== undefined) {
@@ -213,11 +210,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       if (Array.isArray(savedHistory)) {
         historyRef.current = savedHistory
         setHistory(savedHistory)
-        setPreviewUrl((prev) => prev || savedHistory[0]?.imageUrl || '')
       }
-      const restoredTask = savedTask ? migrateActiveTask(savedTask) : null
+      const restoredTask = savedTask && (!isNimiManaged || savedTask.provider === 'nimi') ? migrateActiveTask(savedTask) : null
       activeTaskRef.current = restoredTask
       setActiveTask(restoredTask)
+      if (typeof savedPrompt === "string") setCustomPrompt(savedPrompt)
       setIdbHydrated(true)
     }).catch(() => { if (active) toast.error(t('无法读取浏览器存储，已暂停生成以保护待确认任务；请恢复存储后刷新')) })
     return () => {
@@ -236,6 +233,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       )
     } catch {}
   }, [recipe, idbHydrated])
+
+  useEffect(() => {
+    if (!isNimiManaged || !idbHydrated) return
+    void idbWrite(NIMI_PROMPT_KEY, customPrompt).catch(() => toast.error(t("提示词草稿保存失败。")))
+  }, [customPrompt, idbHydrated])
 
   useEffect(() => {
     try {
@@ -478,30 +480,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     void persistHistory(() => []).then(() => { localStorage.removeItem(HISTORY_KEY); toast.success(t('已清空记录')) }).catch(() => toast.error(t('清空记录失败')))
   }
 
-  const refreshStitchPreview = async () => {
-    try {
-      const url = await stitchRecipeCanvas(recipe)
-      setPreviewUrl(url)
-      toast.success(t('已合成参考拼图'))
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : t('拼图失败'))
-    }
-  }
 
   const saveActive = async (value: ActiveTask | null) => {
     await idbWrite(TASK_KEY, value)
     activeTaskRef.current = value
     setActiveTask(value)
   }
-  const completeGeneration = async (result: {imageUrl: string; modelUsed: string; providerUsed: ImageProviderId}, record: ActiveTask, signal: AbortSignal) => {
+  const completeGeneration = async (result: {imageUrl: string; modelUsed: string; providerUsed: GenerationHistoryItem['provider']}, record: ActiveTask, signal: AbortSignal) => {
     signal.throwIfAborted()
     const imageUrl = await durableImage(result.imageUrl)
     signal.throwIfAborted()
-    setPreviewUrl(imageUrl)
     const id = taskHistoryId(record.task)
     await persistHistory((current) => {
       signal.throwIfAborted()
-      return [{ id, createdAt: Date.now(), imageUrl, provider: result.providerUsed, model: result.modelUsed, prompt: record.prompt, recipeSummary: record.summary, snapshot: record.snapshot }, ...current.filter((x) => x.id !== id)].slice(0, 30)
+      return [{ id, createdAt: Date.now(), imageUrl, origin:record.origin, provider: result.providerUsed, model: result.modelUsed, prompt: record.prompt, recipeSummary: record.summary, snapshot: record.snapshot }, ...current.filter((x) => x.id !== id)].slice(0, 30)
     })
     signal.throwIfAborted()
     await saveActive(null)
@@ -510,6 +502,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const resumeGeneration = async () => {
     const record = activeTaskRef.current
     if (!record?.task || isGeneratingRef.current) return
+    setGenerationOrigin(record.origin)
+    setAttemptedDraft(record.snapshot?{recipe:record.snapshot.recipe,prompt:record.prompt}:null)
     isGeneratingRef.current = true
     setIsGenerating(true)
     setGenerationError('')
@@ -517,13 +511,15 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     trackingRef.current = controller
     try {
       await saveActive({ ...record, paused: false })
-      const result = record.task.provider === 'pixai'
+      const result = record.task.provider === 'nimi'
+        ? await resumeNimiCharacterImage(record.task.jobId, controller.signal)
+        : record.task.provider === 'pixai'
         ? await resumePixAiTask({ task: record.task, apiKey: apiConfig.providers.pixai.apiKey, onProgress: setGenerationProgress, signal: controller.signal })
         : await resumeComfyTask({ task: record.task, apiKey: apiConfig.providers.comfyui.apiKey, timeoutSec: apiConfig.comfyuiParams.timeoutSec, onProgress: setGenerationProgress, signal: controller.signal })
       controller.signal.throwIfAborted()
       await completeGeneration(result, record, controller.signal)
     } catch (e) {
-      if (e instanceof PixAiRejectedError || e instanceof PixAiTerminalError || e instanceof ComfySubmissionRejectedError || (e instanceof ComfyTaskError && e.reason === 'failed')) { try { await saveActive(null) } catch { toast.error(t('任务记录清除失败')) } }
+      if ((record.task?.provider === 'nimi' && getNimiRuntimeScenarioJobTerminalStatusFromError(e) !== null) || e instanceof PixAiRejectedError || e instanceof PixAiTerminalError || e instanceof ComfySubmissionRejectedError || (e instanceof ComfyTaskError && e.reason === 'failed')) { try { await saveActive(null) } catch { toast.error(t('任务记录清除失败')) } }
       if (!controller.signal.aborted) setGenerationError(e instanceof Error ? e.message : t('无法确认任务状态，记录已保留'))
     }
     finally { isGeneratingRef.current = false; setIsGenerating(false) }
@@ -550,10 +546,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       await resumeGeneration()
     } catch { toast.error(t('恢复记录保存失败')) }
   }
+  const runtimeReady = useNimiRuntimeReady()
   const resumeOnActivation = useEffectEvent(() => { void resumeGeneration() })
   // 刷新、重新激活与恢复联网只查询已有任务，不重新提交。
   useEffect(() => {
-    if (!idbHydrated) return
+    if (!idbHydrated || !runtimeReady) return
     const resume = () => {
       if (document.visibilityState === 'visible' && activeTaskRef.current?.task && !activeTaskRef.current.paused && !isGeneratingRef.current) resumeOnActivation()
     }
@@ -561,18 +558,20 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     window.addEventListener('online', resume)
     document.addEventListener('visibilitychange', resume)
     return () => { window.removeEventListener('online', resume); document.removeEventListener('visibilitychange', resume) }
-  }, [idbHydrated, apiConfig.providers.comfyui.apiKey, apiConfig.providers.pixai.apiKey])
+  }, [idbHydrated, runtimeReady, apiConfig.providers.comfyui.apiKey, apiConfig.providers.pixai.apiKey])
   useEffect(() => () => trackingRef.current?.abort(), [])
-  const startGeneration = async (overridePrompt?: string) => {
+  const startGeneration = async (overridePrompt?: string, remoteRecipe?: RecipeState, accepted?: (id:string)=>void) => {
     if (!idbHydrated || isGeneratingRef.current) return
     if (activeTaskRef.current) { toast.error(t('存在待确认任务，请先恢复或明确放弃记录')); return }
     const configSnapshot = apiConfig
-    const recipeSnapshot = apiConfig.activeProvider === 'pixai' ? { ...recipe, workflowImages: {}, workflowImagesIdentity: undefined } : recipe
-    const finalPrompt = overridePrompt ?? customPrompt ?? buildRecipePrompt(recipeSnapshot, configSnapshot.stylePreset, configSnapshot.activeProvider === 'comfyui' && recipeSnapshot.workflowImagesIdentity === workflowIdentity(configSnapshot.comfyuiParams.workflowJson) ? Object.values(recipeSnapshot.workflowImages || {}) : [])
-    let record: ActiveTask = { provider: configSnapshot.activeProvider, baseUrl: configSnapshot.providers[configSnapshot.activeProvider].baseUrl, prompt: finalPrompt, summary: [recipeSnapshot.portrait?.发型名称, recipeSnapshot.costume?.服装名称, recipeSnapshot.pose?.姿势名称].filter(Boolean).join(' + ') || '自定义合成' }
+    const recipeSnapshot = remoteRecipe ?? (!isNimiManaged && apiConfig.activeProvider === 'pixai' ? { ...recipe, workflowImages: {}, workflowImagesIdentity: undefined } : recipe)
+    const finalPrompt = overridePrompt ?? customPrompt ?? buildRecipePrompt(recipeSnapshot, configSnapshot.stylePreset, !isNimiManaged && configSnapshot.activeProvider === 'comfyui' && recipeSnapshot.workflowImagesIdentity === workflowIdentity(configSnapshot.comfyuiParams.workflowJson) ? Object.values(recipeSnapshot.workflowImages || {}) : [])
+    let record: ActiveTask = { origin: remoteRecipe ? 'web' : 'desktop', provider: isNimiManaged ? 'nimi' : configSnapshot.activeProvider, baseUrl: isNimiManaged ? undefined : configSnapshot.providers[configSnapshot.activeProvider].baseUrl, prompt: finalPrompt, summary: [recipeSnapshot.portrait?.发型名称, recipeSnapshot.costume?.服装名称, recipeSnapshot.pose?.姿势名称].filter(Boolean).join(' + ') || '自定义合成' }
+    setGenerationOrigin(record.origin)
+    setAttemptedDraft({ recipe: recipeSnapshot, prompt: finalPrompt })
     isGeneratingRef.current = true
     setIsGenerating(true)
-    setGeneratingModel(PROVIDER_META[configSnapshot.activeProvider].models.find((model) => model.value === configSnapshot.providers[configSnapshot.activeProvider].model)?.label || PROVIDER_META[configSnapshot.activeProvider].shortName)
+    setGeneratingModel(isNimiManaged ? 'Nimi Runtime' : PROVIDER_META[configSnapshot.activeProvider].models.find((model) => model.value === configSnapshot.providers[configSnapshot.activeProvider].model)?.label || PROVIDER_META[configSnapshot.activeProvider].shortName)
     setGenerationError('')
     setGenerationProgress(null)
     const controller = new AbortController()
@@ -580,8 +579,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     try {
       record.snapshot = await snapshotGeneration(recipeSnapshot, configSnapshot, finalPrompt)
       controller.signal.throwIfAborted()
-      if (['comfyui', 'pixai'].includes(configSnapshot.activeProvider)) await idbWrite(TASK_KEY, null)
-      const result = await generateCharacterImage({ recipe: recipeSnapshot, prompt: finalPrompt, config: configSnapshot, onProgress: setGenerationProgress, signal: controller.signal,
+      if (!isNimiManaged && ['comfyui', 'pixai'].includes(configSnapshot.activeProvider)) await idbWrite(TASK_KEY, null)
+      const result = isNimiManaged
+        ? await generateNimiCharacterImage({
+            recipe: record.snapshot.recipe,
+            prompt: finalPrompt,
+            signal: controller.signal,
+            captureJob: async (jobId) => {
+              record = { ...record, task: { provider: 'nimi', jobId }, paused: controller.signal.aborted }
+              await saveActive(record)
+              accepted?.(jobId)
+            },
+          })
+        : await generateCharacterImage({ recipe: recipeSnapshot, prompt: finalPrompt, config: configSnapshot, onProgress: setGenerationProgress, signal: controller.signal,
         onSubmitting: async (prepared) => {
           controller.signal.throwIfAborted()
           if (record.snapshot && prepared) {
@@ -602,14 +612,37 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       await completeGeneration(result, record, controller.signal)
     } catch (e) {
       if (controller.signal.aborted) return
-      if (e instanceof PixAiRejectedError || e instanceof PixAiTerminalError || e instanceof ComfySubmissionRejectedError || (e instanceof ComfyTaskError && e.reason === 'failed')) {
+      if ((record.task?.provider === 'nimi' && getNimiRuntimeScenarioJobTerminalStatusFromError(e) !== null) || e instanceof PixAiRejectedError || e instanceof PixAiTerminalError || e instanceof ComfySubmissionRejectedError || (e instanceof ComfyTaskError && e.reason === 'failed')) {
         try { await saveActive(null) } catch { toast.error(t('任务失败记录未能清除，请放弃记录后重试')) }
       }
       const msg = e instanceof Error ? e.message : t('调用失败')
       setGenerationError(msg)
       toast.error(msg.split('\n')[0])
+      if(accepted)throw e
     } finally { isGeneratingRef.current = false; setIsGenerating(false) }
   }
+
+  useEffect(() => {
+    if (!isNimiManaged || !idbHydrated) return
+    bindDesktopStudio({
+      recipe, prompt: effectiveRecipePrompt(recipe,apiConfig.stylePreset,customPrompt), automatic:customPrompt===null,
+      describe: selected => effectiveRecipePrompt(selected,apiConfig.stylePreset,null), history,
+      busy: isGenerating || !!activeTask, error: generationError,
+      async save(selected, prompt) {
+        await idbWrite(RECIPE_KEY, selected)
+        await idbWrite(NIMI_PROMPT_KEY, prompt)
+        setRecipe(selected)
+        setCustomPrompt(prompt)
+      },
+      generate(selected, prompt) {
+        if (isGeneratingRef.current || activeTaskRef.current) throw new Error('电脑上有一项待完成的生成任务')
+        return new Promise<string>((resolve,reject)=>{
+          void startGeneration(prompt,selected,resolve).then(()=>reject(new Error('未取得电脑的生成任务编号')),reject)
+        })
+      },
+    })
+    return () => bindDesktopStudio(null)
+  })
 
   return (
     <StudioContext.Provider
@@ -628,14 +661,13 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         toggleRecipePoseDepth,
         customPrompt,
         setCustomPrompt,
-        previewUrl,
-        setPreviewUrl,
+        generationOrigin,
+        attemptedDraft,
         isGenerating,
         generatingModel,
         generationProgress,
         generationError,
         startGeneration,
-        refreshStitchPreview,
         setPortrait,
         setCostume,
         setPose,
