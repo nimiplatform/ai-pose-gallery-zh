@@ -12,7 +12,7 @@
 
 基线为 anhao/ai-pose-gallery-zh 的 main 提交 `8b6243fb8d5329f4ed12efa1b1f1137908d49c92`。原项目未发布 Release 或版本标签。
 
-在 Windows x64 使用 Node 24.22.3 和 pnpm 10.34.7。此开发分支的 SDK、Kit、Windows 原生桥与 App Tools 通过 `pnpm-workspace.yaml` 指向批次共享的本地包。安装后使用 `pnpm exec nimi-app dev --shell electron` 启动。已有登记时先列出登记，再用对应的 `--resume` 恢复本机数据。
+在 Windows x64 上使用 Node 24.24.0 或更高的 24.x 版本和 pnpm 10.34.9。运行 `pnpm install --frozen-lockfile` 安装公开发布的 Nimi 包。安装后使用 `pnpm exec nimi-app dev --shell electron` 启动。已有登记时先列出登记，再用对应的 `--resume` 恢复本机数据。
 
 图库、参考拼图和合成记录沿用现有业务数据结构，配方和历史保存在当前开发登记的 Electron 档案。Nimi 模型由 Home 管理，桌面与 Web 的模型设置都显示图库的正式配置。文本生图可直接提交提示词，带参考图的请求需要模型明确支持相应图片数量。桌面通过 Runtime 按人像、服装、姿势、附加图的顺序上传独立参考；静态 WebP/GIF 解码为保持原尺寸与透明通道的 PNG，原文件留在本机。桌面结果区按提交时的参考与提示词匹配当前草稿；网页任务与旧记录保留在历史，可查看提交快照。
 

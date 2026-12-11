@@ -143,7 +143,7 @@ export async function generateNimiCharacterImage(input: {
     const { blob: image, mimeType } = await runtimeReferenceImage(await response.blob())
     const bytes = new Uint8Array(await image.arrayBuffer())
     signal.throwIfAborted()
-    const { artifactId } = await client.ai.artifacts.upload({ mimeType, bytes })
+    const { artifactId } = await client.ai.artifacts.uploadStream({ mimeType, body: bytes, signal })
     artifactIds.push(artifactId)
   }
 
