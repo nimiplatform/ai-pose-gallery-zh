@@ -76,7 +76,16 @@ export interface ExtraReferenceImage {
   url: string
 }
 
+export const outputRatios = ['1:1', '3:4', '4:3', '2:3', '3:2', '9:16', '16:9'] as const
+
+export interface ImageOptions {
+  aspectRatio?: string
+  negativePrompt?: string
+  seed?: number
+}
+
 export interface RecipeState {
+  imageOptions?: ImageOptions
   portrait: PortraitItem | null
   costume: CostumeItem | null
   pose: PoseItem | null

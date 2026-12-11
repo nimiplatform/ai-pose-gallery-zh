@@ -1,3 +1,4 @@
+import { ImageOptionsFields } from '@/components/studio/ImageOptionsFields'
 import { t, useLang } from '@/i18n'
 import { LanguageMenu } from '@/components/common/LanguageSwitch'
 import { useEffect, useRef, useState } from 'react'
@@ -138,7 +139,8 @@ function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; iden
     [prompt, setPrompt] = useState('')
   const [automatic, setAutomatic] = useState(true)
   const [described, setDescribed] = useState('')
-  const selectionKey = JSON.stringify(selection)
+  const { imageOptions, ...references } = selection
+  const selectionKey = JSON.stringify(references)
   const dirty = useRef(false),
     bound = useRef(''),
     [saving, setSaving] = useState(false)
@@ -360,11 +362,7 @@ function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; iden
             <small>Pose &amp; Character Atlas</small>
           </div>
         </div>
-        <div className="atlas-actions">
-          <nimi-model-pill slot-id="main" />
-          <LanguageMenu />
-          <nimi-status-pill variant="pill" align="end" />
-        </div>
+        <LanguageMenu />
       </header>
       {!connection && (
         <section role="status" className="atlas-status">
@@ -603,6 +601,14 @@ function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; iden
                 </button>
               )}
             </div>
+            <details className="atlas-options">
+              <summary>{t('生成选项')}</summary>
+              <ImageOptionsFields
+                value={imageOptions}
+                onChange={(options) => change({ ...selection, imageOptions: options })}
+                disabled={locked}
+              />
+            </details>
             <label className="atlas-prompt">
               {t('生成提示词')}
               <textarea

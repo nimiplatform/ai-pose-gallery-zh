@@ -40,7 +40,7 @@ function current() {
   return studio
 }
 function currentSelection(recipe: RecipeState): Selection {
-  const result: Selection = {}
+  const result: Selection = { imageOptions: recipe.imageOptions }
   for (const part of parts) {
     const row = recipe[part]
     if (row)
@@ -104,6 +104,7 @@ class GalleryWorkspace {
       pose: pose as PoseItem | null,
       costume: costume as CostumeItem | null,
       portrait: portrait as PortraitItem | null,
+      imageOptions: s.imageOptions,
       extraImages: (s.extra || []).map((p) => this.userImage(owner, p.id)),
     }
   }

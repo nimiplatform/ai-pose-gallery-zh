@@ -1,6 +1,7 @@
+import { ImageOptionsFields } from '@/components/studio/ImageOptionsFields'
 import { imageDownloadName } from '@/lib/persistentImages'
-import { matchingDesktopResult, sameReferenceSelection, submittedReferences } from '@/lib/submittedReferences'
-import { isNimiManaged, useNimiRuntimeReady } from '@/nimi/runtime'
+import { matchingDesktopResult, sameComposition, submittedReferences } from '@/lib/submittedReferences'
+import { isNimiManaged, openImageModelSettings, useNimiRuntimeReady } from '@/nimi/runtime'
 import { PIXAI_FLASH_MODEL } from '@/services/pixai'
 import { ReferenceComparisonDialog } from '@/components/common/ReferenceComparisonDialog'
 import { ImageViewer } from '@/components/common/ImageViewer'
@@ -101,6 +102,7 @@ function StudioPage() {
     generationProgress,
     generationError,
     startGeneration,
+    setImageOptions,
     setPortrait,
     setCostume,
     setPose,
@@ -147,7 +149,7 @@ function StudioPage() {
   const prompt = customPrompt ?? defaultPrompt
   const previewResult = isNimiManaged ? matchingDesktopResult(history,recipe,prompt) : history[0]
   const previewUrl = previewResult?.imageUrl
-  const currentAttempt = !isNimiManaged || (generationOrigin==='desktop' && attemptedDraft?.prompt===prompt && sameReferenceSelection(attemptedDraft.recipe,recipe))
+  const currentAttempt = !isNimiManaged || (generationOrigin==='desktop' && attemptedDraft?.prompt===prompt && sameComposition(attemptedDraft.recipe,recipe))
   const currentGenerating = isGenerating && currentAttempt
   const currentError = currentAttempt ? generationError : ''
   const [recoveryTaskId, setRecoveryTaskId] = useState('')
@@ -457,10 +459,10 @@ function StudioPage() {
       <PageHeader
         title={t('AI 角色合成台')}
         actions={
-          !isNimiManaged && activeProvider === 'comfyui' ? <ComfyConnectionStatus compact /> : <Button variant="outline" size="sm" asChild>
+          isNimiManaged ? null : activeProvider === 'comfyui' ? <ComfyConnectionStatus compact /> : <Button variant="outline" size="sm" asChild>
             <Link to="/settings">
               <KeyRoundIcon className="size-4" />
-              {isNimiManaged ? t('图像模型') : providerCfg.apiKey.trim() ? t('{name} 已配置', { name: providerMeta.shortName }) : t('配置 API Key')}
+              {providerCfg.apiKey.trim() ? t('{name} 已配置', { name: providerMeta.shortName }) : t('配置 API Key')}
             </Link>
           </Button>
         }
@@ -814,8 +816,8 @@ function StudioPage() {
 
           {isNimiManaged ? (
             <Section title={t('2. 模型与参数')} className="@lg/section:grid-cols-1">
-              <p className="text-sm text-muted-foreground">{t('Nimi 会将所选参考图按配方顺序交给图像模型。')}</p>
               {stylePresetField}
+              <ImageOptionsFields value={recipe.imageOptions} onChange={setImageOptions} />
             </Section>
           ) : (
           <Section
@@ -1571,8 +1573,13 @@ function StudioPage() {
                   <CircleAlertIcon className="size-7 text-destructive" />
                   <div className="text-sm font-semibold text-destructive">{t('生成失败')}</div>
                   <p className="whitespace-pre-wrap break-all text-left text-xs leading-relaxed text-muted-foreground">
-                    {t(generationError)}
+                    {t(currentError)}
                   </p>
+                  {isNimiManaged && (
+                    <Button variant="outline" size="sm" disabled={!runtimeReady} onClick={openImageModelSettings}>
+                      {t('打开图像模型')}
+                    </Button>
+                  )}
                   {previewUrl && (
                     <Button variant="ghost" size="sm" onClick={() => setZoomImageUrl(previewUrl)}>
                       {t('查看上一张结果')}

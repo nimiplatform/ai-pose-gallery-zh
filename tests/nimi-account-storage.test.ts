@@ -22,7 +22,7 @@ import {
 } from '../src/nimi/studio-storage'
 import { snapshotGeneration } from '../src/lib/generationSnapshot'
 import { uploadedReferences } from '../src/lib/recipeImages'
-import { sameReferenceSelection } from '../src/lib/submittedReferences'
+import { sameComposition } from '../src/lib/submittedReferences'
 import { DEFAULT_API_CONFIG } from '../src/store/studioConfig'
 import type { GenerationHistoryItem, RecipeState } from '../src/types/gallery'
 import type { ActiveTask } from '../src/lib/generationTask'
@@ -274,6 +274,7 @@ test('Nimi Desktop scopes without accountId isolate canonical studio data and im
     // Save Alice's full canonical studio state (recipe with uploaded image, history with generated image, prompt, active task, preferences).
     const aliceUploadedPortrait = uploadedReferences('alice-face.png', PNG_ALICE_REF, 1, 1, 68).portrait
     const aliceRecipe: RecipeState = {
+      imageOptions: { aspectRatio: '3:4', seed: 42, negativePrompt: 'mist' },
       portrait: aliceUploadedPortrait,
       costume: null,
       pose: null,
@@ -364,7 +365,8 @@ test('Nimi Desktop scopes without accountId isolate canonical studio data and im
     assert.equal(restoredAlice.recipe.extraImages?.[0]?.url, PNG_ALICE_REF)
     assert.equal(restoredAlice.history.length, 1)
     assert.equal(restoredAlice.history[0].imageUrl, PNG_ALICE_GEN)
-    assert.equal(sameReferenceSelection(restoredAlice.history[0].snapshot!.recipe, restoredAlice.recipe), true)
+    assert.deepEqual(restoredAlice.recipe.imageOptions, aliceRecipe.imageOptions)
+    assert.equal(sameComposition(restoredAlice.history[0].snapshot!.recipe, restoredAlice.recipe), true)
     assert.equal(restoredAlice.activeTask?.task?.provider, 'nimi')
     assert.equal(restoredAlice.activeTask?.task?.provider === 'nimi' ? restoredAlice.activeTask.task.jobId : '', 'job-pending-alice')
 

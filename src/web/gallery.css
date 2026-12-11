@@ -10,6 +10,7 @@
 }
 .atlas-web button,
 .atlas-web select,
+.atlas-web input[type='number'],
 .atlas-web input[type='search'],
 .atlas-web textarea,
 .atlas-viewer a {
@@ -251,6 +252,27 @@
 }
 .atlas-upload {
   margin: 12px 0;
+}
+.atlas-options summary {
+  cursor: pointer;
+}
+.atlas-options fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  border: 0;
+  margin: 8px 0;
+  padding: 0;
+  min-width: 0;
+}
+.atlas-options label:last-child {
+  grid-column: 1 / -1;
+}
+.atlas-options :is(input, select, textarea) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
 }
 .atlas-prompt {
   display: block;

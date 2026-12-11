@@ -104,6 +104,7 @@ interface StudioContextValue {
   generationProgress: GenerationProgress | null
   generationError: string
   startGeneration: (overridePrompt?: string) => Promise<void>
+  setImageOptions: (options: RecipeState['imageOptions']) => void
   setPortrait: (item: PortraitItem | null) => void
   setCostume: (item: CostumeItem | null) => void
   setPose: (item: PoseItem | null) => void
@@ -861,6 +862,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         generationProgress,
         generationError,
         startGeneration,
+        setImageOptions: (imageOptions) => setRecipe((current) => ({ ...current, imageOptions })),
         setPortrait,
         setCostume,
         setPose,

@@ -2,7 +2,6 @@ import { useSyncExternalStore } from 'react'
 import {
   ensureNimiShellMounted,
   getNimiShell,
-  openDesktopIntent,
   type NimiAppScope,
   type NimiShellBootstrap,
   type NimiShellElement,
@@ -21,7 +20,7 @@ import {
   type ScenarioArtifact,
   type ScenarioJob,
 } from '@nimiplatform/sdk/runtime/generated'
-import { asNimiError, createNimiClientId, ReasonCode } from '@nimiplatform/sdk/types'
+import { asNimiError, ReasonCode } from '@nimiplatform/sdk/types'
 import { blobDataUrl } from '@/lib/persistentImages'
 import { submittedReferences } from '@/lib/submittedReferences'
 import { referenceImageUrl } from '@/lib/recipeImages'
@@ -108,11 +107,8 @@ function runtimeScope(): NimiAppScope<NimiLocalAppClient> {
   return scope
 }
 
-export async function openImageModelSettings() {
-  await openDesktopIntent({
-    requestId: createNimiClientId('desktop-open'),
-    intent: { kind: 'open-apps', appId, section: 'ai-models' },
-  })
+export function openImageModelSettings() {
+  getNimiShell()?.openModelDrawer(imageSlotId)
 }
 
 function localizedImageError(cause: unknown) {
@@ -163,6 +159,9 @@ export async function generateNimiCharacterImage(input: {
         selection: slotSelection,
       },
       prompt: input.prompt,
+      aspectRatio: input.recipe.imageOptions?.aspectRatio,
+      negativePrompt: input.recipe.imageOptions?.negativePrompt,
+      seed: input.recipe.imageOptions?.seed,
       ...(artifactIds.length > 0
         ? {
             inputs: artifactIds.map((artifactId) => ({

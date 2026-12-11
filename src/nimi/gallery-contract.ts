@@ -1,9 +1,11 @@
+import { outputRatios, type ImageOptions } from '../types/gallery'
+
 export const workspaceId = 'pose-atlas.gallery.v1'
 export const workspaceName = 'Pose Atlas · 桌面图库'
 export const parts = ['pose', 'costume', 'portrait'] as const
 export type Part = (typeof parts)[number]
 export type Picked = { id: string; view?: string; depth?: boolean; uploaded?: boolean }
-export type Selection = Partial<Record<Part, Picked>> & { extra?: Picked[] }
+export type Selection = Partial<Record<Part, Picked>> & { extra?: Picked[]; imageOptions?: ImageOptions }
 export type Card = { id: string; title: string; detail: string; views?: { id: string; label: string }[] }
 export type ResultInfo = {
   id: string
@@ -40,6 +42,15 @@ const selection = {
     costume: pick,
     portrait: pick,
     extra: { type: 'array', maxItems: 14, items: pick },
+    imageOptions: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        aspectRatio: { type: 'string', enum: outputRatios },
+        negativePrompt: { type: 'string', maxLength: 32768 },
+        seed: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+      },
+    },
   },
 }
 const prompt = { type: 'string', maxLength: 32768 }

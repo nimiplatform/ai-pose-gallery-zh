@@ -70,6 +70,12 @@ test('a desktop result matches its submitted prompt and references; Web, histori
     undefined,
   )
   assert.equal(matchingDesktopResult(records, both, '绿衣'), undefined)
+  for (const imageOptions of [{ aspectRatio: '3:4' }, { seed: 0 }, { negativePrompt: 'fog' }]) {
+    const changed = { ...both, imageOptions }
+    assert.equal(matchingDesktopResult(records, changed, '蓝衣'), undefined)
+    const result = history(changed, '蓝衣', 'desktop')
+    assert.equal(matchingDesktopResult([result], structuredClone(changed), '蓝衣'), result)
+  }
   assert.equal(matchingDesktopResult([{ ...exact, snapshot: undefined }], both, '蓝衣'), undefined)
 })
 test('automatic wording follows the actual references; authored wording remains unchanged when a pose changes', () => {

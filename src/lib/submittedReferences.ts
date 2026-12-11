@@ -35,13 +35,16 @@ export function matchingDesktopResult(history: GenerationHistoryItem[], recipe: 
       record.origin === 'desktop' &&
       record.prompt === prompt &&
       record.snapshot &&
-      sameReferenceSelection(record.snapshot.recipe, recipe),
+      sameComposition(record.snapshot.recipe, recipe),
   )
 }
-export function sameReferenceSelection(left: RecipeState, right: RecipeState) {
+export function sameComposition(left: RecipeState, right: RecipeState) {
   const first = submittedReferences(left),
     second = submittedReferences(right)
   return (
+    left.imageOptions?.aspectRatio === right.imageOptions?.aspectRatio &&
+    left.imageOptions?.negativePrompt === right.imageOptions?.negativePrompt &&
+    left.imageOptions?.seed === right.imageOptions?.seed &&
     first.length === second.length &&
     first.every((r, i) => r.role === second[i].role && r.id === second[i].id && r.url === second[i].url)
   )

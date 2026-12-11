@@ -13,6 +13,7 @@ test('shows distinct Chinese reasons for filtered, incomplete, and unreadable im
     ['no final image', /没有返回最终图片/],
   ] as const) {
     assert.match(imageGenerationFailureMessage('Gemini image: ' + detail), expected)
+    assert.match(imageGenerationFailureMessage('Studio image: ' + detail), expected)
   }
   assert.match(imageGenerationFailureMessage('provider returned invalid output'), /没有更具体的原因/)
   assert.equal(imageGenerationFailureMessage('disk full'), 'disk full')

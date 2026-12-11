@@ -378,6 +378,7 @@ function normalizeRecipeShape(raw: unknown): RecipeState {
   }
   const parsed = raw as Partial<RecipeState>
   return {
+    imageOptions: parsed.imageOptions,
     portrait: parsed.portrait ?? null,
     costume: parsed.costume ?? null,
     pose: parsed.pose ?? null,
