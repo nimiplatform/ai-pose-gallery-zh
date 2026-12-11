@@ -2,4 +2,4 @@ packages:
   - '.'
 allowBuilds:
   esbuild: true
-useNodeVersion: 24.22.3
+useNodeVersion: 24.24.0
