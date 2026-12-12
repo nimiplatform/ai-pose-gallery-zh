@@ -24,6 +24,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const apply = () => {
       const dark = theme === 'dark' || (theme === 'system' && media.matches)
       document.documentElement.classList.toggle('dark', dark)
+      document.documentElement.dataset.nimiScheme = dark ? 'dark' : 'light'
     }
     apply()
     if (theme !== 'system') return

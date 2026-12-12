@@ -1,8 +1,35 @@
 import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createNimiLocalAppRuntimeScenarioJobClient } from '@nimiplatform/sdk/app'
+import { runNimiRuntimeImageGeneration } from '@nimiplatform/sdk/features/generation'
+import { imageHead, ImageModelPill } from '../src/nimi/image-model'
 import assert from 'node:assert/strict'
 import { submittedReferences, matchingDesktopResult } from '../src/lib/submittedReferences'
 import { effectiveRecipePrompt } from '../src/lib/recipePrompt'
 import type { GenerationHistoryItem, GenerationSnapshot, RecipeState } from '../src/types/gallery'
+
+test('the model pill and SDK image job submit the same declared image slot', async () => {
+  const markup = renderToStaticMarkup(createElement(ImageModelPill))
+  assert.match(markup, /<nimi-model-pill slot-id="main">/)
+  let selected: unknown
+  const ai = createNimiLocalAppRuntimeScenarioJobClient({
+    scenarioJobs: {
+      async submit(_spec, options) {
+        selected = options?.selection
+        throw new Error('Stop at submission')
+      },
+    },
+  } as Parameters<typeof createNimiLocalAppRuntimeScenarioJobClient>[0])
+  await assert.rejects(runNimiRuntimeImageGeneration({
+    head: imageHead,
+    prompt: 'A wool coat',
+    requestId: crypto.randomUUID(),
+    idempotencyKey: crypto.randomUUID(),
+    runtime: { ai },
+  }), /Stop at submission/)
+  assert.deepEqual(selected, { slotId: imageHead.slotId })
+})
 
 const base: RecipeState = { portrait: null, costume: null, pose: null }
 const portrait = {

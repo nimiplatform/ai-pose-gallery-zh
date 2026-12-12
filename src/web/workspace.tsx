@@ -1,5 +1,6 @@
 import { ImageOptionsFields } from '@/components/studio/ImageOptionsFields'
 import { t, useLang } from '@/i18n'
+import { ImageModelPill } from '@/nimi/image-model'
 import { LanguageMenu } from '@/components/common/LanguageSwitch'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -123,10 +124,8 @@ function Viewer({
     </dialog>
   )
 }
-type WebDraft = { selection: Selection; prompt: string; automatic: boolean; target: string }
-// A signed-in identity survives Runtime disconnects; sign-out invalidates this identity scope.
-const drafts = new WeakMap<AbortSignal, WebDraft>()
-function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; identitySignal: AbortSignal | null }) {
+// The mounted Web view owns its draft. A temporary connection loss only releases I/O.
+function Workspace({ scope }: { scope: NimiAppScope | null }) {
   useLang()
   const [connection, setConnection] = useState<GalleryConnection | null>(null),
     [attempt, retry] = useState(0)
@@ -167,23 +166,11 @@ function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; iden
   function updateStage(info: StudioInfo, hydrate: boolean) {
     setStage(info)
     if (hydrate && !dirty.current) {
-      const saved = identitySignal ? drafts.get(identitySignal) : undefined
-      if (saved && saved.target === bound.current) {
-        setSelection(saved.selection)
-        setPrompt(saved.prompt)
-        setAutomatic(saved.automatic)
-        dirty.current = true
-      } else {
-        setSelection(info.selection)
-        setAutomatic(info.automatic)
-        setPrompt(info.prompt)
-      }
+      setSelection(info.selection)
+      setAutomatic(info.automatic)
+      setPrompt(info.prompt)
     }
   }
-  useEffect(() => {
-    if (dirty.current && bound.current && identitySignal)
-      drafts.set(identitySignal, { selection, prompt, automatic, target: bound.current })
-  }, [selection, prompt, automatic, identitySignal])
   useEffect(() => {
     if (!scope) {
       setConnection(null)
@@ -199,6 +186,9 @@ function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; iden
       if (bound.current && bound.current !== pc.targetRef) {
         dirty.current = false
         setViewer(null)
+        setWaiting('')
+        setError('')
+        setNotice('')
         referenceTitles.current.clear()
       }
       bound.current = pc.targetRef
@@ -320,7 +310,6 @@ function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; iden
       } else {
         await connection!.call('recipe.save', { selection, prompt: automatic ? '' : prompt })
         dirty.current = false
-        if (identitySignal) drafts.delete(identitySignal)
         setNotice(t('配方和提示词已保存到电脑'))
       }
       updateStage(await connection!.call<StudioInfo>('studio.read'), false)
@@ -380,7 +369,7 @@ function Workspace({ scope, identitySignal }: { scope: NimiAppScope | null; iden
         <div role="alert" className="atlas-status">
           <span>{error}</span>
           {generationIssue ? (
-            <button onClick={() => getNimiShell()?.openModelDrawer('main')}>{t('打开图像模型')}</button>
+            <ImageModelPill />
           ) : (
             <button onClick={() => retry((n) => n + 1)}>{t('检查连接')}</button>
           )}
@@ -733,10 +722,6 @@ function useNimiShellState() {
 
 export function WebGallery() {
   const { snapshot, scope } = useNimiShellState()
-  const identitySignal = snapshot?.identity.status === 'signed-in' ? snapshot.identity.signal : null
-  const viewKey =
-    snapshot?.webView?.viewKey ??
-    (snapshot?.runtime.status === 'connected' ? snapshot.runtime.scope.viewKey : null)
-  if (!identitySignal || !viewKey) return null
-  return <Workspace key={viewKey} scope={scope} identitySignal={identitySignal} />
+  if (!snapshot?.webView || snapshot.pendingRevocation || snapshot.identity.status !== 'signed-in' || snapshot.identity.signal.aborted) return null
+  return <Workspace key={snapshot.webView.viewKey} scope={scope} />
 }

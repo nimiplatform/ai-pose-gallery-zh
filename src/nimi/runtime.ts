@@ -28,10 +28,9 @@ import type { RecipeState } from '@/types/gallery'
 import { t } from '@/i18n'
 import { runtimeReferenceImage } from './reference-image'
 import { imageGenerationFailureMessage } from './image-generation-error'
+import { imageHead } from './image-model'
 
 export const isNimiManaged = import.meta.env.MODE === 'nimi'
-export const appId = 'io.github.nimiplatform.ai-pose-gallery-zh'
-export const imageSlotId = 'main'
 
 function resolveDesktopShellBootstrap(): NimiShellBootstrap {
   const projected =
@@ -107,10 +106,6 @@ function runtimeScope(): NimiAppScope<NimiLocalAppClient> {
   return scope
 }
 
-export function openImageModelSettings() {
-  getNimiShell()?.openModelDrawer(imageSlotId)
-}
-
 function localizedImageError(cause: unknown) {
   const error = asNimiError(cause, {
     reasonCode: ReasonCode.RUNTIME_CALL_FAILED,
@@ -143,21 +138,16 @@ export async function generateNimiCharacterImage(input: {
     artifactIds.push(artifactId)
   }
 
-  const slotSelection = { slotId: imageSlotId } as const
-  const ai = createNimiLocalAppRuntimeScenarioJobClient(client.ai, { selection: slotSelection })
+  const ai = createNimiLocalAppRuntimeScenarioJobClient(client.ai)
   const identity = buildNimiRuntimeScenarioJobIdentity({
-    appId,
+    appId: imageHead.appId,
     capabilityId: 'image.generate',
     scenarioId: 'character-composition',
   })
 
   try {
     const result = await runNimiRuntimeImageGeneration({
-      head: {
-        appId,
-        slotId: imageSlotId,
-        selection: slotSelection,
-      },
+      head: imageHead,
       prompt: input.prompt,
       aspectRatio: input.recipe.imageOptions?.aspectRatio,
       negativePrompt: input.recipe.imageOptions?.negativePrompt,
@@ -202,7 +192,7 @@ export async function resumeNimiCharacterImage(jobId: string, trackingSignal: Ab
   try {
     const result = await observeNimiRuntimeScenarioJob({
       ai: createNimiLocalAppRuntimeScenarioJobClient(scope.client.ai, {
-        selection: { slotId: imageSlotId },
+        selection: { slotId: imageHead.slotId },
       }),
       jobId,
       scenarioType: ScenarioType.IMAGE_GENERATE,

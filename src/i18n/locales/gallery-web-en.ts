@@ -16,7 +16,6 @@ const strings: Record<string, string> = {
   '请保持电脑上的图库 App 运行。': 'Keep the gallery App open on your PC.',
   '当前选图和提示词仍保留在页面上。': 'Your selected references and prompt are kept here.',
   重新连接图库: 'Reconnect gallery',
-  打开图像模型: 'Open image models',
   检查连接: 'Check connection',
   参考图库: 'Reference library',
   '{n} 项': '{n} items',

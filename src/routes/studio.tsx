@@ -1,7 +1,8 @@
 import { ImageOptionsFields } from '@/components/studio/ImageOptionsFields'
 import { imageDownloadName } from '@/lib/persistentImages'
 import { matchingDesktopResult, sameComposition, submittedReferences } from '@/lib/submittedReferences'
-import { isNimiManaged, openImageModelSettings, useNimiRuntimeReady } from '@/nimi/runtime'
+import { isNimiManaged, useNimiRuntimeReady } from '@/nimi/runtime'
+import { ImageModelPill } from '@/nimi/image-model'
 import { PIXAI_FLASH_MODEL } from '@/services/pixai'
 import { ReferenceComparisonDialog } from '@/components/common/ReferenceComparisonDialog'
 import { ImageViewer } from '@/components/common/ImageViewer'
@@ -1577,11 +1578,7 @@ function StudioPage() {
                   <p className="whitespace-pre-wrap break-all text-left text-xs leading-relaxed text-muted-foreground">
                     {t(currentError)}
                   </p>
-                  {isNimiManaged && (
-                    <Button variant="outline" size="sm" disabled={!runtimeReady} onClick={openImageModelSettings}>
-                      {t('打开图像模型')}
-                    </Button>
-                  )}
+                  {isNimiManaged && runtimeReady && <ImageModelPill />}
                   {previewUrl && (
                     <Button variant="ghost" size="sm" onClick={() => setZoomImageUrl(previewUrl)}>
                       {t('查看上一张结果')}

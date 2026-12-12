@@ -132,6 +132,7 @@ export default defineConfig(({ command, mode }) => {
   const product: UserConfig = {
     cacheDir: `node_modules/.vite-${mode}`,
     publicDir: false,
+    optimizeDeps: { entries: [web || release ? 'src/web/main.tsx' : 'src/main.tsx'] },
     plugins: [
       ...(managed ? [nimiAppVitePlugin({
         root: import.meta.dirname,
