@@ -85,3 +85,8 @@ test('automatic wording follows the actual references; authored wording remains 
   assert.match(pair, /单臂上举/)
   assert.equal(effectiveRecipePrompt(both, 'realistic', '蓝衣橙围巾'), '蓝衣橙围巾')
 })
+
+test('a text-only recipe starts empty and submits the user’s own description', () => {
+  assert.equal(effectiveRecipePrompt(base, 'realistic', null), '')
+  assert.equal(effectiveRecipePrompt(base, 'realistic', '提着蓝灯的渡船人'), '提着蓝灯的渡船人')
+})

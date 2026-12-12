@@ -224,9 +224,7 @@ export function buildRecipePrompt(recipe: RecipeState, stylePreset = 'realistic'
     idx++
   }
 
-  if (clauses.length === 0) {
-    return '请先选择人像/服装/姿势或上传附加参考图。'
-  }
+  if (clauses.length === 0) return ''
 
   const lines = [
     `请根据${workflowImages.some((image) => image.role === 'character_sheet') ? '提供的角色设定参考' : `提供的 ${idx - 1} 张参考图`}，生成一张完整的${faceless ? '人物穿搭展示图' : isPhoto ? '真实人物照片' : '人物图像'}：`,

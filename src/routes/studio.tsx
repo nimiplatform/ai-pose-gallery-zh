@@ -1480,6 +1480,7 @@ function StudioPage() {
                 <Button
                   variant="outline"
                   size="sm"
+                  disabled={!prompt.trim()}
                   onClick={() => {
                     void navigator.clipboard.writeText(prompt)
                     toast.success(t('已复制'))
@@ -1493,6 +1494,7 @@ function StudioPage() {
           >
             <Textarea
               value={prompt}
+              placeholder={t('描述画面、材质或风格…')}
               onChange={(e) => setCustomPrompt(e.target.value)}
               rows={5}
               className="bg-background font-mono text-xs leading-relaxed"
@@ -1500,7 +1502,7 @@ function StudioPage() {
 
             <Button
               onClick={handleGenerate}
-              disabled={!hydrated || !runtimeReady || !!activeTask || isGenerating || uploadingSlot !== null}
+              disabled={!hydrated || !runtimeReady || !prompt.trim() || !!activeTask || isGenerating || uploadingSlot !== null}
               className="h-11 w-full text-sm font-semibold"
             >
               {isGenerating ? (
