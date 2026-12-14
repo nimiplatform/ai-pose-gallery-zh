@@ -1,7 +1,7 @@
 {
   "name": "ai-pose-gallery-zh",
   "private": true,
-  "version": "2.0.1",
+  "version": "2.0.2",
   "type": "module",
   "scripts": {
     "dev": "nimi-app dev --shell electron",
@@ -13,7 +13,7 @@
     "dev:upstream": "vite",
     "dev:electron": "nimi-app dev --shell electron",
     "build:electron": "tsc -p tsconfig.electron.json && node scripts/bundle-electron-preload.mjs",
-    "build:electron:production": "node scripts/clean-electron-production.mjs && pnpm run build:desktop && node scripts/package-electron-production.mjs",
+    "build:electron:production": "node scripts/clean-electron-production.mjs && pnpm run build:desktop && node scripts/package-electron-production.mjs && git status --porcelain",
     "build:desktop": "tsc -b && vite build --mode nimi --outDir dist-electron/renderer && pnpm run build:electron && node scripts/desktop-assets.mjs",
     "test:app": "tsx --test tests/*.test.ts tests/*.test.mjs",
     "postinstall": "install-electron --no",
