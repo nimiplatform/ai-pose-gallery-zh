@@ -32,3 +32,4 @@ img/depth/*.png
 thumbs/depth/*.jpg
 .nimi/local/
 dist-electron/
+/dist-electron-package/

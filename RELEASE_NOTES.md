@@ -1,5 +1,6 @@
-# Pose & Character Atlas 2.0.0 for Nimi
+# Pose & Character Atlas 2.0.1 for Nimi
 
+- On Windows, open the gallery with its included desktop runtime and reference library.
 - Choose a model in Nimi Center from the desktop or Web gallery.
 - Keep unsent drafts within the authorized browser session.
 - Follow the gallery theme when opening model settings.

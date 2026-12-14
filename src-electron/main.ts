@@ -48,7 +48,7 @@ if (process.platform === 'win32') {
   app.setAppUserModelId(IS_PRODUCTION_BUNDLE ? NATIVE_BUNDLE_IDENTIFIER : `ai.nimi.dev.apps.${APP_ID}`);
 }
 const chromeHost = createNimiElectronAppChromeHost({
-  metadata: { name: "AI 角色参考与合成工作台", version: "2.0.0" },
+  metadata: { name: "AI 角色参考与合成工作台", version: app.getVersion() },
   titleBarStyle: 'native',
   allowedRendererUrls, app,
   menu: { buildFromTemplate: template => Menu.buildFromTemplate(template as Electron.MenuItemConstructorOptions[]), setApplicationMenu: menu => Menu.setApplicationMenu(menu as Electron.Menu | null) },

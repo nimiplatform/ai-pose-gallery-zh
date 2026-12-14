@@ -32,9 +32,9 @@ build:
   test_command: pnpm run test:app
   targets:
     windows-x86_64:
-      build_command: pnpm run build:desktop
-      payload_path: dist-electron
-      runtime_entry: payload/main.js
+      build_command: pnpm run build:electron:production
+      payload_path: dist-electron-package/pose-atlas-win32-x64
+      runtime_entry: payload/pose-atlas.exe
 metadata:
   release_notes: RELEASE_NOTES.md
   icon: assets/app-icon.png
