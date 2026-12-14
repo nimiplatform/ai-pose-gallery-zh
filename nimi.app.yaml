@@ -84,9 +84,9 @@ metadata:
           target_carrier: hosted-web
           is_fictional_sample: true
           default: assets/storefront/reference-sheet.webp
-          title: { zh: 用自制几何图检查拼图, en: Preview a sheet of geometric references }
-          caption: { zh: 浏览器显示电脑按照当前配方合成的参考拼图。, en: The browser displays a sheet composed by the desktop gallery. }
-          alt: { zh: 真实图库 Web 预览窗口中的参考拼图。, en: Reference sheet in the live gallery Web preview. }
+          title: { zh: 预览前检查参考图, en: Check the references before previewing }
+          caption: { zh: 在网页合成台核对两张附加参考图和自动生成的提示词，再点「预览拼图」。, en: Review the two attached references and the automatic prompt in the browser before previewing the sheet. }
+          alt: { zh: 角色合成台列出红圆和蓝三角两张附件，提示词下方有「预览拼图」按钮。, en: The browser lists red-circle.png and blue-triangle.png above the prompt and the preview button. }
         - id: generated-character
           kind: poster
           target_carrier: desktop
