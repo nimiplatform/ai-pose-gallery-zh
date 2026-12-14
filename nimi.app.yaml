@@ -36,6 +36,7 @@ build:
       payload_path: dist-electron
       runtime_entry: payload/main.js
 metadata:
+  release_notes: RELEASE_NOTES.md
   icon: assets/app-icon.png
   homepage_url: https://github.com/nimiplatform/ai-pose-gallery-zh
   support_url: https://github.com/nimiplatform/ai-pose-gallery-zh/issues
@@ -99,3 +100,26 @@ local_development:
     renderer_origin: http://127.0.0.1:1628
   web:
     command: pnpm run dev:web-renderer
+safety_profile:
+  intended_audience: adult
+  content_descriptors: [sexual-content]
+  ai:
+    direct_interaction: true
+    interaction_notice: absent
+    risk_features: [realistic-face-manipulation]
+    subject_notice: not-applicable
+    outputs:
+      - modality: image
+        exposure: exportable
+        publication_control: not-applicable
+        in_product_notice: absent
+        export_visible_marking: absent
+        machine_readable_marking: absent
+  data_practices:
+    publisher_direct_external_network: true
+    telemetry: []
+    third_party_account: none
+    user_content_sharing: none
+    commercial_features: []
+    sensitive_data_categories: []
+  high_impact_decision_uses: []

@@ -5,3 +5,7 @@ data/shisei/LICENSE-images -text
 data/shisei/NOTICE -text
 assets/storefront/*.webp binary
 assets/app-icon.png binary
+LICENSE -text
+NIMI_APP.md text eol=lf
+NIMI_APP.*.md text eol=lf
+RELEASE_NOTES.md text eol=lf
