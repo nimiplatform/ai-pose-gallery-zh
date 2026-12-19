@@ -6,6 +6,7 @@ import {
   type NimiShellBootstrap,
   type NimiShellElement,
 } from '@nimiplatform/app-shell/runtime'
+import type { NimiAIConfigEffectiveSelection } from '@nimiplatform/sdk/ai'
 import {
   createNimiLocalAppRuntimeScenarioJobClient,
   type NimiLocalAppClient,
@@ -29,6 +30,7 @@ import { t } from '@/i18n'
 import { runtimeReferenceImage } from './reference-image'
 import { imageGenerationFailureMessage } from './image-generation-error'
 import { imageHead } from './image-model'
+import { resolveNimiImageOptions } from './image-options'
 
 export const isNimiManaged = import.meta.env.MODE === 'nimi'
 
@@ -116,6 +118,23 @@ function localizedImageError(cause: unknown) {
   return error
 }
 
+async function readImageSelection(
+  client: NimiLocalAppClient,
+  signal: AbortSignal,
+): Promise<NimiAIConfigEffectiveSelection | undefined> {
+  if (!client.aiConfig?.get) return undefined
+  try {
+    const snapshot = await client.aiConfig.get({ slotId: imageHead.slotId })
+    signal.throwIfAborted()
+    return snapshot.effectiveSelections.find(
+      (item) => item.capabilityContract === 'image.generate',
+    )
+  } catch (error) {
+    if (signal.aborted) throw error
+    return undefined
+  }
+}
+
 export async function generateNimiCharacterImage(input: {
   recipe: RecipeState
   prompt: string
@@ -145,13 +164,16 @@ export async function generateNimiCharacterImage(input: {
     scenarioId: 'character-composition',
   })
 
+  const imageOptions = resolveNimiImageOptions(
+    input.recipe.imageOptions,
+    await readImageSelection(client, signal),
+  )
+
   try {
     const result = await runNimiRuntimeImageGeneration({
       head: imageHead,
       prompt: input.prompt,
-      aspectRatio: input.recipe.imageOptions?.aspectRatio,
-      negativePrompt: input.recipe.imageOptions?.negativePrompt,
-      seed: input.recipe.imageOptions?.seed,
+      ...imageOptions,
       ...(artifactIds.length > 0
         ? {
             inputs: artifactIds.map((artifactId) => ({
