@@ -1,3 +1,7 @@
+# Pose & Character Atlas 2.0.3 for Nimi
+
+- When access ends, the gallery stops using the previous workspace, including after reopening the browser tab.
+
 # Pose & Character Atlas 2.0.2 for Nimi
 
 - On Windows, open the gallery with its included desktop runtime and reference library.

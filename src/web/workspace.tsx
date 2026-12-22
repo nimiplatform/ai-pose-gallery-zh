@@ -703,7 +703,7 @@ function Workspace({ scope }: { scope: NimiAppScope | null }) {
 function useNimiShellState(): WebShellViewState {
   const [state, setState] = useState<WebShellViewState>(() => {
     const shell = getNimiShell()
-    return deriveWebShellStateFromSnapshot(shell?.snapshot ?? null, shell?.scope ?? null)
+    return deriveWebShellStateFromSnapshot(shell?.snapshot ?? null)
   })
 
   useEffect(() => {
@@ -712,7 +712,7 @@ function useNimiShellState(): WebShellViewState {
     const onStateChange = () => {
       if (!attached) return
       const shell = attached
-      setState((previous) => reduceWebShellStateChange(previous, shell.snapshot, shell.scope))
+      setState((previous) => reduceWebShellStateChange(previous, shell.snapshot))
     }
     const onScopeChange = (event: NimiShellEvents['nimi:scope-change']) => {
       if (!attached) return
@@ -727,7 +727,7 @@ function useNimiShellState(): WebShellViewState {
       .then((shell) => {
         if (controller.signal.aborted) return
         attached = shell
-        setState((previous) => reduceWebShellStateChange(previous, shell.snapshot, shell.scope))
+        setState((previous) => reduceWebShellStateChange(previous, shell.snapshot))
         shell.addEventListener('nimi:state-change', onStateChange)
         shell.addEventListener('nimi:scope-change', onScopeChange)
         shell.addEventListener('nimi:revoked', onRevoked)

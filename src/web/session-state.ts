@@ -5,15 +5,6 @@ import type {
   NimiShellEvents,
 } from '@nimiplatform/app-shell'
 
-const REVOCATION_REASON_CODES = new Set([
-  'RUNTIME_CLIENT_SOURCE_PAUSED',
-  'RUNTIME_CLIENT_NOT_ADMITTED',
-  'SOURCE_NOT_ALLOWED',
-  'RUNTIME_CLIENT_CONTEXT_INVALID',
-  'PRIMARY_RUNTIME_BINDING_CHANGED',
-  'RUNTIME_CLIENT_SOURCE_CHANGED',
-])
-
 export type WebShellScopeChangeDetail = NimiShellEvents['nimi:scope-change']['detail']
 
 export interface WebShellViewState {
@@ -32,29 +23,11 @@ export const EMPTY_WEB_SHELL_STATE: WebShellViewState = Object.freeze({
   revoked: false,
 })
 
-export function isRevocationReasonCode(reasonCode: string | undefined): boolean {
-  return typeof reasonCode === 'string' && REVOCATION_REASON_CODES.has(reasonCode)
-}
-
-function isExplicitSignOutSnapshot(snapshot: NimiAppSessionSnapshot | null): boolean {
-  return snapshot?.runtime.status === 'disconnected' && snapshot.runtime.reason === 'signed-out'
-}
-
-function isRevokedSnapshot(snapshot: NimiAppSessionSnapshot | null): boolean {
-  return Boolean(snapshot && (snapshot.pendingRevocation || isRevocationReasonCode(snapshot.issue?.reasonCode)))
-}
-
 export function deriveWebShellStateFromSnapshot(
   snapshot: NimiAppSessionSnapshot | null,
-  scope: NimiAppScope | null,
 ): WebShellViewState {
   if (!snapshot) return EMPTY_WEB_SHELL_STATE
-  if (isExplicitSignOutSnapshot(snapshot)) {
-    return { viewKey: null, scope: null, retained: false, reason: 'signed-out', revoked: false }
-  }
-  if (isRevokedSnapshot(snapshot)) {
-    return { viewKey: null, scope: null, retained: false, reason: 'revoked', revoked: true }
-  }
+  if (snapshot.revoked) return reduceWebShellRevoked()
   if (snapshot.identity.status !== 'signed-in' || snapshot.identity.signal.aborted) {
     return {
       viewKey: null,
@@ -67,29 +40,14 @@ export function deriveWebShellStateFromSnapshot(
   if (snapshot.runtime.status === 'disconnected' && snapshot.runtime.reason === 'manual-disconnect') {
     return { viewKey: null, scope: null, retained: false, reason: 'manual-disconnect', revoked: false }
   }
-  if (!snapshot.webView) {
-    return EMPTY_WEB_SHELL_STATE
-  }
-  const activeScope =
-    snapshot.runtime.status === 'connected' && !snapshot.runtime.scope.signal.aborted
-      ? snapshot.runtime.scope
-      : scope && !scope.signal.aborted
-        ? scope
-        : null
-  if (activeScope) {
-    return {
-      viewKey: snapshot.webView.viewKey,
-      scope: activeScope,
-      retained: false,
-      reason: 'connected',
-      revoked: false,
-    }
-  }
+  if (!snapshot.view) return EMPTY_WEB_SHELL_STATE
+  const { viewKey, scope } = snapshot.view
+  const liveScope = scope && !scope.signal.aborted ? scope : null
   return {
-    viewKey: snapshot.webView.viewKey,
-    scope: null,
-    retained: true,
-    reason: 'transient-disconnect',
+    viewKey,
+    scope: liveScope,
+    retained: !liveScope,
+    reason: liveScope ? 'connected' : 'transient-disconnect',
     revoked: false,
   }
 }
@@ -99,60 +57,12 @@ export function reduceWebShellScopeChange(
   detail: WebShellScopeChangeDetail,
   snapshot: NimiAppSessionSnapshot | null,
 ): WebShellViewState {
-  const { scope, viewKey, retained, reason } = detail
-  if (reason === 'revoked') {
-    return { viewKey: null, scope: null, retained: false, reason: 'revoked', revoked: true }
+  const { reason } = detail
+  if (snapshot?.revoked || reason === 'revoked') return reduceWebShellRevoked()
+  if (reason === 'signed-out' || reason === 'manual-disconnect' || reason === 'session-changed') {
+    return { ...EMPTY_WEB_SHELL_STATE, reason }
   }
-  if (reason === 'signed-out') {
-    return { viewKey: null, scope: null, retained: false, reason: 'signed-out', revoked: false }
-  }
-  if (reason === 'manual-disconnect') {
-    return { viewKey: null, scope: null, retained: false, reason: 'manual-disconnect', revoked: false }
-  }
-  if (reason === 'session-changed') {
-    return { viewKey: null, scope: null, retained: false, reason: 'session-changed', revoked: false }
-  }
-  if (reason === 'transient-disconnect') {
-    const canRetain =
-      retained &&
-      Boolean(viewKey) &&
-      !previous.revoked &&
-      (!snapshot ||
-        (snapshot.identity.status === 'signed-in' &&
-          !snapshot.identity.signal.aborted &&
-          !isRevokedSnapshot(snapshot)))
-    return canRetain
-      ? { viewKey, scope: null, retained: true, reason: 'transient-disconnect', revoked: false }
-      : { viewKey: null, scope: null, retained: false, reason: 'transient-disconnect', revoked: previous.revoked }
-  }
-  if (
-    !scope ||
-    scope.signal.aborted ||
-    (snapshot &&
-      (snapshot.identity.status !== 'signed-in' ||
-        snapshot.identity.signal.aborted ||
-        isRevokedSnapshot(snapshot)))
-  ) {
-    const revoked = Boolean(snapshot && isRevokedSnapshot(snapshot))
-    return {
-      viewKey: null,
-      scope: null,
-      retained: false,
-      reason: revoked ? 'revoked' : 'session-changed',
-      revoked,
-    }
-  }
-  const nextViewKey = viewKey ?? snapshot?.webView?.viewKey ?? null
-  if (!nextViewKey) {
-    return { viewKey: null, scope: null, retained: false, reason: 'session-changed', revoked: false }
-  }
-  return {
-    viewKey: nextViewKey,
-    scope,
-    retained: false,
-    reason: 'connected',
-    revoked: false,
-  }
+  return reduceWebShellStateChange(previous, snapshot)
 }
 
 export function reduceWebShellRevoked(): WebShellViewState {
@@ -162,32 +72,8 @@ export function reduceWebShellRevoked(): WebShellViewState {
 export function reduceWebShellStateChange(
   previous: WebShellViewState,
   snapshot: NimiAppSessionSnapshot | null,
-  scope: NimiAppScope | null,
 ): WebShellViewState {
-  if (isExplicitSignOutSnapshot(snapshot)) {
-    return { viewKey: null, scope: null, retained: false, reason: 'signed-out', revoked: false }
-  }
-  if (isRevokedSnapshot(snapshot)) {
-    return { viewKey: null, scope: null, retained: false, reason: 'revoked', revoked: true }
-  }
-  if (previous.revoked) {
-    if (
-      snapshot &&
-      snapshot.identity.status === 'signed-in' &&
-      !snapshot.identity.signal.aborted &&
-      snapshot.runtime.status === 'connected' &&
-      snapshot.webView &&
-      !snapshot.runtime.scope.signal.aborted
-    ) {
-      return {
-        viewKey: snapshot.webView.viewKey,
-        scope: snapshot.runtime.scope,
-        retained: false,
-        reason: 'connected',
-        revoked: false,
-      }
-    }
-    return previous
-  }
-  return deriveWebShellStateFromSnapshot(snapshot, scope)
+  const next = deriveWebShellStateFromSnapshot(snapshot)
+  if (previous.revoked && next.retained) return previous
+  return next
 }

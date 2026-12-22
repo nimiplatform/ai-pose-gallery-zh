@@ -72,14 +72,14 @@ export function getDesktopRuntimeScope(): NimiAppScope<NimiLocalAppClient> | nul
   const snapshot = getNimiShell()?.snapshot
   if (
     !snapshot ||
-    snapshot.pendingRevocation ||
+    snapshot.revoked ||
     snapshot.identity.status !== 'signed-in' ||
     snapshot.identity.signal.aborted ||
-    snapshot.runtime.status !== 'connected'
+    !snapshot.view?.scope
   ) {
     return null
   }
-  const scope = snapshot.runtime.scope as NimiAppScope<NimiLocalAppClient>
+  const scope = snapshot.view.scope as NimiAppScope<NimiLocalAppClient>
   return scope.signal.aborted ? null : scope
 }
 

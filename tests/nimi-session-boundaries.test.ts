@@ -34,7 +34,7 @@ function createSignedInSnapshot(options: {
   runtimeStatus?: 'connected' | 'recovering' | 'disconnected' | 'unavailable'
   runtimeReason?: 'manual-disconnect' | 'signed-out'
   pendingRevocation?: boolean
-  issueReasonCode?: string
+  revoked?: boolean
   includeWebView?: boolean
 }): { snapshot: NimiAppSessionSnapshot; identityController: AbortController } {
   const identityController = new AbortController()
@@ -59,10 +59,10 @@ function createSignedInSnapshot(options: {
     },
     runtime,
     busy: 'none',
-    issue: options.issueReasonCode
-      ? { area: 'runtime', message: 'revoked', reasonCode: options.issueReasonCode }
-      : null,
+    issue: null,
     pendingRevocation: options.pendingRevocation ?? false,
+    revoked: options.revoked ?? false,
+    view: options.includeWebView === false || options.revoked ? null : { viewKey: options.viewKey, scope },
     webView:
       options.includeWebView === false ? null : { viewKey: options.viewKey, scope },
   }
@@ -102,7 +102,7 @@ test('transient disconnect retains viewKey and workspace draft; reconnect restor
   assert.equal(state.revoked, false)
 
   // Matching state-change during recovery preserves the retained viewKey.
-  state = reduceWebShellStateChange(state, recoveringSnap.snapshot, null)
+  state = reduceWebShellStateChange(state, recoveringSnap.snapshot)
   assert.equal(state.viewKey, 'web-1-1')
   assert.equal(state.scope, null)
   assert.equal(state.retained, true)
@@ -124,7 +124,7 @@ test('transient disconnect retains viewKey and workspace draft; reconnect restor
 test('revocation unconditionally unmounts workspace, resists stale state-change, and explicit signed-out clears revocation', () => {
   const first = createScope('web-1-1')
   const connectedSnap = createSignedInSnapshot({ viewKey: 'web-1-1', scope: first.scope })
-  let state = deriveWebShellStateFromSnapshot(connectedSnap.snapshot, first.scope)
+  let state = deriveWebShellStateFromSnapshot(connectedSnap.snapshot)
   assert.equal(state.viewKey, 'web-1-1')
 
   // Revocation event clears viewKey & scope immediately.
@@ -140,18 +140,18 @@ test('revocation unconditionally unmounts workspace, resists stale state-change,
     scope: null,
     runtimeStatus: 'recovering',
   })
-  state = reduceWebShellStateChange(state, staleRecovering.snapshot, null)
+  state = reduceWebShellStateChange(state, staleRecovering.snapshot)
   assert.equal(state.viewKey, null)
   assert.equal(state.revoked, true)
 
-  // Revocation reason code in snapshot also enforces revoked posture even when pendingRevocation is false.
+  // A late mount observes revocation even after the issue and pending flag have cleared.
   const pausedSnap = createSignedInSnapshot({
     viewKey: 'web-1-1',
     scope: first.scope,
-    issueReasonCode: 'RUNTIME_CLIENT_SOURCE_PAUSED',
+    revoked: true,
     pendingRevocation: false,
   })
-  const pausedDerived = deriveWebShellStateFromSnapshot(pausedSnap.snapshot, first.scope)
+  const pausedDerived = deriveWebShellStateFromSnapshot(pausedSnap.snapshot)
   assert.equal(pausedDerived.viewKey, null)
   assert.equal(pausedDerived.revoked, true)
 
@@ -163,8 +163,12 @@ test('revocation unconditionally unmounts workspace, resists stale state-change,
     issue: null,
     pendingRevocation: false,
     webView: null,
+    revoked: false,
+    view: null,
   }
-  const clearedByState = reduceWebShellStateChange(state, explicitSignOutSnapshot, null)
+  const revokedSignOut = { ...explicitSignOutSnapshot, revoked: true }
+  assert.equal(reduceWebShellStateChange(state, revokedSignOut).revoked, true)
+  const clearedByState = reduceWebShellStateChange(state, explicitSignOutSnapshot)
   assert.equal(clearedByState.viewKey, null)
   assert.equal(clearedByState.scope, null)
   assert.equal(clearedByState.revoked, false)
@@ -183,7 +187,7 @@ test('revocation unconditionally unmounts workspace, resists stale state-change,
 test('manual disconnect and cross-account session-changed clear old viewKey cleanly', () => {
   const alice = createScope('web-alice-1')
   const aliceSnap = createSignedInSnapshot({ viewKey: 'web-alice-1', scope: alice.scope })
-  let state = deriveWebShellStateFromSnapshot(aliceSnap.snapshot, alice.scope)
+  let state = deriveWebShellStateFromSnapshot(aliceSnap.snapshot)
   assert.equal(state.viewKey, 'web-alice-1')
 
   // Manual disconnect drops viewKey and does not retain workspace.
