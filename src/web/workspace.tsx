@@ -1,14 +1,16 @@
 import { ImageOptionsFields } from '@/components/studio/ImageOptionsFields'
 import { t, useLang } from '@/i18n'
-import { ImageModelPill } from '@/nimi/image-model'
+import { ImageModelPill, imageHead } from '@/nimi/image-model'
 import { LanguageMenu } from '@/components/common/LanguageSwitch'
 import { useEffect, useRef, useState } from 'react'
 import {
   getNimiShell,
+  isNimiConnectionRequiredResult,
+  requireNimiRuntime,
   waitForNimiShell,
   type NimiAppScope,
-  type NimiAppSessionSnapshot,
   type NimiShellElement,
+  type NimiShellEvents,
 } from '@nimiplatform/app-shell'
 import {
   ArrowDownToLine,
@@ -30,6 +32,13 @@ import {
 } from '@/nimi/gallery-contract'
 import { idbRead } from '@/lib/idbStorage'
 import { connectGallery, type GalleryConnection } from './connection'
+import {
+  deriveWebShellStateFromSnapshot,
+  reduceWebShellRevoked,
+  reduceWebShellScopeChange,
+  reduceWebShellStateChange,
+  type WebShellViewState,
+} from './session-state'
 import icon from '../../assets/app-icon.png'
 
 const label = { pose: '姿势', costume: '服装', portrait: '人像' }
@@ -301,6 +310,19 @@ function Workspace({ scope }: { scope: NimiAppScope | null }) {
   async function save(generate = false) {
     await action(async () => {
       if (generate) {
+        const gate = await requireNimiRuntime({
+          feature: t('生成角色图'),
+          action: 'ai',
+          slotId: imageHead.slotId,
+        })
+        if (isNimiConnectionRequiredResult(gate)) {
+          if (gate.prompted || gate.reason === 'connecting' || !scope || scope.signal.aborted) {
+            return
+          }
+          if (gate.reason !== 'unavailable' || scope.features.modelSettings) {
+            return
+          }
+        }
         const { id } = await connection!.call<{ id: string }>('studio.generate', {
           selection,
           prompt: automatic ? '' : prompt,
@@ -353,17 +375,19 @@ function Workspace({ scope }: { scope: NimiAppScope | null }) {
         </div>
         <LanguageMenu />
       </header>
-      {!connection && (
+      {!connection && scope && connectionError && (
         <section role="status" className="atlas-status">
           <div>
-            <b>{scope ? t('连接桌面图库') : t('正在重新连接电脑')}</b>
-            <p>
-              {connectionError ||
-                (scope ? t('请保持电脑上的图库 App 运行。') : t('当前选图和提示词仍保留在页面上。'))}
-            </p>
+            <b>{t('连接桌面图库')}</b>
+            <p>{connectionError}</p>
           </div>
-          {scope && <button onClick={() => retry((n) => n + 1)}>{t('重新连接图库')}</button>}
+          <button onClick={() => retry((n) => n + 1)}>{t('重新连接图库')}</button>
         </section>
+      )}
+      {!connection && scope && !connectionError && !stage && (
+        <p role="status" className="atlas-notice">
+          {t('正在读取电脑图库…')}
+        </p>
       )}
       {error && (
         <div role="alert" className="atlas-status">
@@ -676,43 +700,46 @@ function Workspace({ scope }: { scope: NimiAppScope | null }) {
     </div>
   )
 }
-function useNimiShellState() {
-  const [state, setState] = useState<{
-    snapshot: NimiAppSessionSnapshot | null
-    scope: NimiAppScope | null
-  }>(() => {
+function useNimiShellState(): WebShellViewState {
+  const [state, setState] = useState<WebShellViewState>(() => {
     const shell = getNimiShell()
-    return {
-      snapshot: shell?.snapshot ?? null,
-      scope: shell?.scope ?? null,
-    }
+    return deriveWebShellStateFromSnapshot(shell?.snapshot ?? null, shell?.scope ?? null)
   })
 
   useEffect(() => {
     const controller = new AbortController()
     let attached: NimiShellElement | null = null
-    const sync = (shell: NimiShellElement) => {
-      setState({ snapshot: shell.snapshot, scope: shell.scope })
+    const onStateChange = () => {
+      if (!attached) return
+      const shell = attached
+      setState((previous) => reduceWebShellStateChange(previous, shell.snapshot, shell.scope))
     }
-    const onUpdate = () => {
-      if (attached) sync(attached)
+    const onScopeChange = (event: NimiShellEvents['nimi:scope-change']) => {
+      if (!attached) return
+      const shell = attached
+      setState((previous) => reduceWebShellScopeChange(previous, event.detail, shell.snapshot))
+    }
+    const onRevoked = () => {
+      setState(() => reduceWebShellRevoked())
     }
 
     void waitForNimiShell({ signal: controller.signal, timeoutMs: 0 })
       .then((shell) => {
         if (controller.signal.aborted) return
         attached = shell
-        sync(shell)
-        shell.addEventListener('nimi:state-change', onUpdate)
-        shell.addEventListener('nimi:scope-change', onUpdate)
+        setState((previous) => reduceWebShellStateChange(previous, shell.snapshot, shell.scope))
+        shell.addEventListener('nimi:state-change', onStateChange)
+        shell.addEventListener('nimi:scope-change', onScopeChange)
+        shell.addEventListener('nimi:revoked', onRevoked)
       })
       .catch(() => undefined)
 
     return () => {
       controller.abort()
       if (attached) {
-        attached.removeEventListener('nimi:state-change', onUpdate)
-        attached.removeEventListener('nimi:scope-change', onUpdate)
+        attached.removeEventListener('nimi:state-change', onStateChange)
+        attached.removeEventListener('nimi:scope-change', onScopeChange)
+        attached.removeEventListener('nimi:revoked', onRevoked)
       }
     }
   }, [])
@@ -721,7 +748,7 @@ function useNimiShellState() {
 }
 
 export function WebGallery() {
-  const { snapshot, scope } = useNimiShellState()
-  if (!snapshot?.webView || snapshot.pendingRevocation || snapshot.identity.status !== 'signed-in' || snapshot.identity.signal.aborted) return null
-  return <Workspace key={snapshot.webView.viewKey} scope={scope} />
+  const { viewKey, scope, revoked } = useNimiShellState()
+  if (!viewKey || revoked) return null
+  return <Workspace key={viewKey} scope={scope} />
 }

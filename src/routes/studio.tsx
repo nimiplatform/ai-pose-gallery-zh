@@ -1503,7 +1503,7 @@ function StudioPage() {
 
             <Button
               onClick={handleGenerate}
-              disabled={!hydrated || !runtimeReady || !prompt.trim() || !!activeTask || isGenerating || uploadingSlot !== null}
+              disabled={(isNimiManaged ? runtimeReady && !hydrated : !hydrated) || !prompt.trim() || !!activeTask || isGenerating || uploadingSlot !== null}
               className="h-11 w-full text-sm font-semibold"
             >
               {isGenerating ? (

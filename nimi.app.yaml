@@ -14,6 +14,7 @@ locales:
     display_name: AI 角色参考与合成工作台
     summary: 在电脑图库中搭配姿势、服装和人像，查看拼图，再用所选模型生成图像。浏览器可连接同一个工作台。
 surface_tone: auto
+access_mode: auth-required
 app_access:
   - runtime.consume
   - integration.provide

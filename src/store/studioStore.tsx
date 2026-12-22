@@ -3,7 +3,9 @@ import { bindDesktopStudio } from '@/nimi/gallery-provider'
 import { getNimiRuntimeScenarioJobTerminalStatusFromError } from '@nimiplatform/sdk/runtime'
 import {
   generateNimiCharacterImage,
+  isNimiConnectionRequiredResult,
   isNimiManaged,
+  requireDesktopImageRuntime,
   resumeNimiCharacterImage,
   useNimiDesktopScope,
   useNimiRuntimeReady,
@@ -747,7 +749,18 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   }, [idbHydrated, runtimeReady, apiConfig.providers.comfyui.apiKey, apiConfig.providers.pixai.apiKey])
   useEffect(() => () => trackingRef.current?.abort(), [])
   const startGeneration = async (overridePrompt?: string, remoteRecipe?: RecipeState, accepted?: (id:string)=>void) => {
-    if (!idbHydrated || isGeneratingRef.current) return
+    if (isGeneratingRef.current) return
+    if (isNimiManaged && !remoteRecipe) {
+      const gate = await requireDesktopImageRuntime(t('生成角色图'))
+      if (isNimiConnectionRequiredResult(gate)) {
+        if (gate.prompted || gate.reason === 'connecting') return
+        const msg = t('请在 Nimi Home 检查登录状态和本应用的访问权限。')
+        setGenerationError(msg)
+        toast.error(msg)
+        return
+      }
+    }
+    if (!idbHydrated) return
     if (activeTaskRef.current) { toast.error(t('存在待确认任务，请先恢复或明确放弃记录')); return }
     const configSnapshot = apiConfig
     const recipeSnapshot = remoteRecipe ?? (!isNimiManaged && apiConfig.activeProvider === 'pixai' ? { ...recipe, workflowImages: {}, workflowImagesIdentity: undefined } : recipe)

@@ -1,5 +1,5 @@
 import type { JsonValue } from '@nimiplatform/sdk/types'
-import type { NimiLocalAppClient } from '@nimiplatform/sdk/app'
+import { isNimiStorageNotFoundError, type NimiLocalAppClient } from '@nimiplatform/sdk/app'
 import { migrateActiveTask, type ActiveTask } from '../lib/generationTask'
 import { referenceImageUrl } from '../lib/recipeImages'
 import type {
@@ -76,20 +76,7 @@ export function parseNimiStorageAssetPath(ref: string): string | null {
 }
 
 export function isStorageNotFoundError(error: unknown): boolean {
-  if (!error || typeof error !== 'object') return false
-  const record = error as {
-    code?: unknown
-    reasonCode?: unknown
-    details?: { code?: unknown; reasonCode?: unknown }
-  }
-  const codes = [record.code, record.details?.code]
-  const reasons = [record.reasonCode, record.details?.reasonCode]
-  return (
-    codes.includes('not-found') ||
-    reasons.includes('APP_STORAGE_ENTRY_NOT_FOUND') ||
-    reasons.includes('electron-standard-storage-json-not-found') ||
-    reasons.includes('electron-standard-local-asset-not-found')
-  )
+  return isNimiStorageNotFoundError(error)
 }
 
 function toStorageJson(value: unknown): JsonValue {

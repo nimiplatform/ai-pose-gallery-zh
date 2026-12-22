@@ -69,8 +69,8 @@ function op(
     description,
     inputSchemaJson: JSON.stringify({ type: 'object', properties, required, additionalProperties: false }),
     outputSchemaJson: '{"type":"object","additionalProperties":true}',
-    supportsCancel: false,
-    retryPolicy: 'none',
+    supportsCancel: false as const,
+    retryPolicy: 'none' as const,
   }
 }
 export const galleryOperations = [

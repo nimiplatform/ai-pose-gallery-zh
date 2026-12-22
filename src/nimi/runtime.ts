@@ -2,7 +2,10 @@ import { useSyncExternalStore } from 'react'
 import {
   ensureNimiShellMounted,
   getNimiShell,
+  isNimiConnectionRequiredResult,
+  requireNimiRuntime,
   type NimiAppScope,
+  type NimiRequireRuntimeResult,
   type NimiShellBootstrap,
   type NimiShellElement,
 } from '@nimiplatform/app-shell/runtime'
@@ -62,12 +65,32 @@ export function initNimiDesktopShell(): NimiShellElement | null {
   return shell
 }
 
+export { isNimiConnectionRequiredResult }
+
 export function getDesktopRuntimeScope(): NimiAppScope<NimiLocalAppClient> | null {
   if (!isNimiManaged) return null
-  const runtime = getNimiShell()?.snapshot.runtime
-  if (runtime?.status !== 'connected') return null
-  const scope = runtime.scope as NimiAppScope<NimiLocalAppClient>
+  const snapshot = getNimiShell()?.snapshot
+  if (
+    !snapshot ||
+    snapshot.pendingRevocation ||
+    snapshot.identity.status !== 'signed-in' ||
+    snapshot.identity.signal.aborted ||
+    snapshot.runtime.status !== 'connected'
+  ) {
+    return null
+  }
+  const scope = snapshot.runtime.scope as NimiAppScope<NimiLocalAppClient>
   return scope.signal.aborted ? null : scope
+}
+
+export function requireDesktopImageRuntime(
+  feature: string,
+): Promise<NimiRequireRuntimeResult<NimiLocalAppClient>> {
+  return requireNimiRuntime({
+    feature,
+    action: 'ai',
+    slotId: imageHead.slotId,
+  }) as Promise<NimiRequireRuntimeResult<NimiLocalAppClient>>
 }
 
 export function subscribeNimiDesktopShell(listener: () => void): () => void {
